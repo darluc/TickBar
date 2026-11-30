@@ -47,6 +47,26 @@ struct ETFBasketVolumeClassification: Equatable, Sendable {
         return out
     }
 
+    /// Per-minute basket large-record turnover (yuan); `nil` when the minute is not detail-reconciled.
+    static func minuteLargeAmounts(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
+                                   day: String, throughSlot: Int) -> [Double?] {
+        guard throughSlot >= 0 else { return [] }
+        var amounts = [Double?](repeating: nil, count: throughSlot + 1)
+        for code in Set(ETFDescriptor.basket.map(\.code)) {
+            guard let series = minutes[code], series.day == day else { continue }
+            let grouped = Dictionary(grouping: trades[code] ?? [], by: \.slot)
+            for slot in 0...throughSlot {
+                guard let total = series.amount[slot], total > 0 else { continue }
+                let records = grouped[slot] ?? []
+                let detailTurnover = records.reduce(0) { $0 + $1.estimatedAmount }
+                guard !records.isEmpty, detailTurnover > 0, matches(detailTurnover, total) else { continue }
+                let large = records.filter { $0.band == .large }.reduce(0) { $0 + $1.estimatedAmount }
+                amounts[slot] = (amounts[slot] ?? 0) + large
+            }
+        }
+        return amounts
+    }
+
     private static func matches(_ detail: Double, _ reference: Double) -> Bool {
         abs(detail - reference) <= max(1, reference * 1e-4)
     }

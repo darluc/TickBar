@@ -106,15 +106,25 @@ struct ETFContent: View {
 
     private var minuteChartSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ETFMinuteChart(bars: display.bars, cumulative: display.cumulative, overlays: minuteOverlays)
+            ETFMinuteChart(bars: display.bars, largeBars: display.largeBars,
+                           cumulative: display.cumulative, overlays: minuteOverlays)
                 .equatable()
+            minuteLegend
+        }
+    }
+
+    private var minuteLegend: some View {
+        Group {
             if display.previousMinute.isEmpty && display.averageMinute.isEmpty
                 && display.previous == nil && display.average == nil {
                 Text(L("etf.minutes.baselineLoading", comment: "对比曲线加载后显示昨日与均值"))
                     .font(.system(size: 9)).foregroundStyle(.tertiary)
             } else {
                 HStack(spacing: 10) {
-                    legend(L("etf.legend.today", comment: "今日"), SemanticColors.pulseBrandBlue)
+                    legend(L("etf.legend.todayOther", comment: "其余成交"), SemanticColors.pulseBrandBlue)
+                    if display.largeBars.contains(where: { $0 != nil }) {
+                        legend(L("volume.band.0"), ETFVolumeChartColors.large)
+                    }
                     if !display.previousMinute.isEmpty {
                         legend(String(display.previousDay.dropFirst(5)), .orange)
                     }
@@ -230,7 +240,11 @@ struct ETFContent: View {
         var series: [ETFSeries] = []
         if let average = display.average { series.append(.curve(average, color: .gray, dashed: true)) }
         if let previous = display.previous { series.append(.curve(previous, color: .orange)) }
-        series.append(.minutes(display.cumulative, color: SemanticColors.pulseBrandBlue))
+        if var large = ETFSeries.optionals(display.largeCumulative, color: ETFVolumeChartColors.large) {
+            large.lineWidth = 2
+            series.append(large)
+        }
+        series.append(.minutes(display.cumulative.map { Optional.some($0) }, color: SemanticColors.pulseBrandBlue))
         return VStack(alignment: .leading, spacing: 6) {
             ETFLineChart(series: series, fit: false) { String(format: "%.0f", $0 / 1e8) }
                 .equatable().frame(height: 155)
@@ -238,6 +252,9 @@ struct ETFContent: View {
                                     value: String(format: "%.2f %@", (display.cumulative.last ?? 0) / 1e8, L("etf.unit", comment: "亿元")))
             HStack(spacing: 10) {
                 legend(L("etf.legend.today", comment: "今日"), SemanticColors.pulseBrandBlue)
+                if display.largeCumulative.contains(where: { $0 != nil }) {
+                    legend(L("volume.band.0"), ETFVolumeChartColors.large)
+                }
                 if display.previous != nil { legend(String(display.previousDay.dropFirst(5)), .orange) }
                 if display.average != nil {
                     legend(String(format: L("etf.legend.average", comment: "%d 日均值"), display.averageDays), .gray)

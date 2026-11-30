@@ -73,13 +73,22 @@ struct ETFBarChart: View, Equatable {
     }
 }
 
+enum ETFVolumeChartColors {
+    /// Matches `ETFPanel` volume-band tile for large records (≥ ¥1M).
+    static let large = Color(red: 42 / 255, green: 120 / 255, blue: 214 / 255)
+    static let other = SemanticColors.pulseBrandBlue
+}
+
 /// Bars plus dashed comparison lines on one shared Y scale (from zero).
 struct ETFCumulativeMinuteChart: View, Equatable {
     let bars: [Double]
+    let largeBars: [Double?]
     let overlays: [ETFSeries]
     let format: (Double) -> String
 
-    static func == (a: Self, b: Self) -> Bool { a.bars == b.bars && a.overlays == b.overlays }
+    static func == (a: Self, b: Self) -> Bool {
+        a.bars == b.bars && a.largeBars == b.largeBars && a.overlays == b.overlays
+    }
 
     var body: some View {
         Canvas { context, size in
@@ -88,12 +97,26 @@ struct ETFCumulativeMinuteChart: View, Equatable {
             let peak = max(bars.max() ?? 0, overlayValues.max() ?? 0, 1)
             plot.drawAxes(&context, low: 0, high: peak, format: format)
             var barPath = Path()
+            var largePath = Path()
             for (slot, value) in bars.enumerated() where value > 0 {
-                let top = plot.y(value / peak)
-                barPath.addRect(CGRect(x: plot.x(slot) - plot.slotWidth / 2, y: top,
-                                       width: max(plot.slotWidth - 0.6, 0.8), height: plot.y(0) - top))
+                let x = plot.x(slot) - plot.slotWidth / 2
+                let w = max(plot.slotWidth - 0.6, 0.8)
+                let baseY = plot.y(0)
+                let topY = plot.y(value / peak)
+                let large = slot < largeBars.count ? (largeBars[slot] ?? 0) : 0
+                let largeClamped = min(max(large, 0), value)
+                if largeClamped > 0, largeBars[slot] != nil {
+                    let splitY = plot.y(largeClamped / peak)
+                    largePath.addRect(CGRect(x: x, y: splitY, width: w, height: baseY - splitY))
+                    if value > largeClamped {
+                        barPath.addRect(CGRect(x: x, y: topY, width: w, height: splitY - topY))
+                    }
+                } else {
+                    barPath.addRect(CGRect(x: x, y: topY, width: w, height: baseY - topY))
+                }
             }
-            context.fill(barPath, with: .color(SemanticColors.pulseBrandBlue))
+            context.fill(barPath, with: .color(ETFVolumeChartColors.other))
+            context.fill(largePath, with: .color(ETFVolumeChartColors.large))
             for line in overlays {
                 var path = Path()
                 var open = false
@@ -115,6 +138,7 @@ struct ETFSeries: Equatable {
     let values: [Double?]
     let color: Color
     var dashed = false
+    var lineWidth: CGFloat = 1.5
 
     /// Value `i` sits at minute slot `i`.
     static func minutes(_ values: [Double?], color: Color) -> ETFSeries {
@@ -128,6 +152,11 @@ struct ETFSeries: Equatable {
     static func denseMinutes(_ values: [Double], color: Color, dashed: Bool = false) -> ETFSeries? {
         guard !values.isEmpty else { return nil }
         return ETFSeries(slots: Array(0..<values.count), values: values.map { Optional.some($0) }, color: color, dashed: dashed)
+    }
+
+    static func optionals(_ values: [Double?], color: Color, dashed: Bool = false) -> ETFSeries? {
+        guard !values.isEmpty, values.contains(where: { $0 != nil }) else { return nil }
+        return ETFSeries(slots: Array(0..<values.count), values: values, color: color, dashed: dashed)
     }
 }
 
@@ -157,7 +186,7 @@ struct ETFLineChart: View, Equatable {
                     if open { path.addLine(to: point) } else { path.move(to: point); open = true }
                 }
                 context.stroke(path, with: .color(line.color),
-                               style: StrokeStyle(lineWidth: line.dashed ? 1.3 : 1.5, lineCap: .round, lineJoin: .round,
+                               style: StrokeStyle(lineWidth: line.dashed ? 1.3 : line.lineWidth, lineCap: .round, lineJoin: .round,
                                                   dash: line.dashed ? [4, 3] : []))
             }
         }
@@ -167,19 +196,23 @@ struct ETFLineChart: View, Equatable {
 /// Minute bars with optional comparison lines.
 struct ETFMinuteChart: View, Equatable {
     let bars: [Double]
+    let largeBars: [Double?]
     let cumulative: [Double]
     let overlays: [ETFSeries]
 
-    init(bars: [Double], cumulative: [Double], overlays: [ETFSeries] = []) {
+    init(bars: [Double], largeBars: [Double?] = [], cumulative: [Double], overlays: [ETFSeries] = []) {
         self.bars = bars
+        self.largeBars = largeBars
         self.cumulative = cumulative
         self.overlays = overlays
     }
 
-    static func == (a: Self, b: Self) -> Bool { a.bars == b.bars && a.overlays == b.overlays }
+    static func == (a: Self, b: Self) -> Bool {
+        a.bars == b.bars && a.largeBars == b.largeBars && a.overlays == b.overlays
+    }
 
     var body: some View {
-        ETFCumulativeMinuteChart(bars: bars, overlays: overlays) { String(format: "%.1f", $0 / 1e8) }
+        ETFCumulativeMinuteChart(bars: bars, largeBars: largeBars, overlays: overlays) { String(format: "%.1f", $0 / 1e8) }
             .equatable()
             .frame(height: 125)
             .chartAccessibility(L("etf.section.minutes", comment: "分钟成交额"),

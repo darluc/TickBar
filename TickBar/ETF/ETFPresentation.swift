@@ -41,6 +41,9 @@ struct ETFDisplay: Equatable, Sendable {
     var pacePrevious: Double?
     /// Basket turnover by large / medium / small record size (yuan), from reconciled trade details.
     var volumeBands: ETFBasketVolumeClassification?
+    /// Per-minute large-record turnover (yuan); empty slots mean no reconciled detail for that minute.
+    var largeBars: [Double?] = []
+    var largeCumulative: [Double?] = []
 
     var isEmpty: Bool { day.isEmpty }
     var liveSlot: Int { bars.count - 1 }
@@ -97,6 +100,18 @@ struct ETFDisplay: Equatable, Sendable {
             let bands = ETFBasketVolumeClassification.aggregate(minutes: minutes, trades: trades,
                                                                   day: day, throughSlot: through)
             if bands.hasData { out.volumeBands = bands }
+            let largeThrough = out.bars.count - 1
+            let large = ETFBasketVolumeClassification.minuteLargeAmounts(minutes: minutes, trades: trades,
+                                                                         day: day, throughSlot: largeThrough)
+            if out.bars.count == large.count, large.contains(where: { $0 != nil }) {
+                out.largeBars = large
+                var running = 0.0
+                out.largeCumulative = large.map { value in
+                    guard let value else { return nil }
+                    running += value
+                    return running
+                }
+            }
         }
 
         out.applyBaseline(baseline)

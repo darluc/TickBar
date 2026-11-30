@@ -7052,6 +7052,22 @@
         }
       }
     },
+    "etf.legend.todayOther" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other turnover"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其余成交"
+          }
+        }
+      }
+    },
     "etf.legend.today": {
       "localizations": {
         "en": {

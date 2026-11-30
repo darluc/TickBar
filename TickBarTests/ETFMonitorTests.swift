@@ -310,6 +310,24 @@ final class ETFDataTests: XCTestCase {
         XCTAssertEqual(display.volumeBands?.amounts[StockVolumeBand.large.rawValue], 1_000_000)
         XCTAssertEqual(display.volumeBands?.amounts[StockVolumeBand.medium.rawValue], 100_000)
         XCTAssertEqual(display.volumeBands?.amounts[StockVolumeBand.small.rawValue], 0)
+        XCTAssertEqual(display.largeBars, [1_000_000, 0])
+        XCTAssertEqual(display.largeCumulative, [1_000_000, 1_000_000])
+    }
+
+    func testMinuteLargeAmountsSkipsUnreconciledSlots() {
+        let code = codes[0]
+        var minuteSeries = series(through: 1, amount: 1)
+        minuteSeries.amount[0] = 1_000_000
+        minuteSeries.amount[1] = 1_000_000
+        let minutes = Dictionary(uniqueKeysWithValues: codes.map {
+            ($0, $0 == code ? minuteSeries : series(through: 1, amount: 0))
+        })
+        let trades: [String: [StockVolumeTrade]] = [
+            code: [StockVolumeTrade(slot: 0, hands: 1, estimatedAmount: 1_000_000, side: 2)]
+        ]
+        let perMinute = ETFBasketVolumeClassification.minuteLargeAmounts(
+            minutes: minutes, trades: trades, day: "2026-11-06", throughSlot: 1)
+        XCTAssertEqual(perMinute, [1_000_000, nil])
     }
 
     // MARK: Rendering
