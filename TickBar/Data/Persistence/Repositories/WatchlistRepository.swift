@@ -143,7 +143,14 @@ final class WatchlistRepository: @unchecked Sendable {
         if activateIfNeeded {
             snapshot = try cloudSync.activate(preferring: localSeed)
         } else if let loaded = cloudSync.loadSnapshot(), loaded.hasCloudContent {
-            snapshot = loaded
+            lock.lock()
+            let localUpdated = cloudSnapshot?.updatedAt
+            lock.unlock()
+            if let localUpdated, loaded.updatedAt <= localUpdated, let local = cloudSnapshot {
+                snapshot = local
+            } else {
+                snapshot = loaded
+            }
         } else {
             snapshot = localSeed
         }
@@ -161,7 +168,31 @@ final class WatchlistRepository: @unchecked Sendable {
 
     private func reloadCloudSnapshotFromRemote() {
         guard usesCloudStore() else { return }
-        try? refreshCloudSession(activateIfNeeded: false)
+        do {
+            let changed = try applyRemoteCloudSnapshotIfNewer()
+            if changed { cloudSync.notifyChangeHandlersCoalesced() }
+        } catch {
+            Log.db.error("watchlist remote refresh failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    @discardableResult
+    private func applyRemoteCloudSnapshotIfNewer() throws -> Bool {
+        guard let remote = cloudSync.loadSnapshot(), remote.hasCloudContent else { return false }
+        lock.lock()
+        let localUpdated = cloudSnapshot?.updatedAt
+        lock.unlock()
+        if let localUpdated, remote.updatedAt <= localUpdated { return false }
+        let normalized = WatchlistCloudSnapshot(
+            updatedAt: remote.updatedAt,
+            groups: remote.normalizedGroups(),
+            items: remote.items
+        )
+        lock.lock()
+        cloudSnapshot = normalized
+        cloudActivated = true
+        lock.unlock()
+        return true
     }
 
     private func makeLocalSnapshot() throws -> WatchlistCloudSnapshot {
@@ -185,13 +216,15 @@ final class WatchlistRepository: @unchecked Sendable {
         var snap = try currentCloudSnapshot()
         mutate(&snap)
         snap = WatchlistCloudSnapshot(
+            updatedAt: Date(),
             groups: snap.normalizedGroups(),
             items: snap.items
         )
-        try cloudSync.saveSnapshot(snap)
         lock.lock()
         cloudSnapshot = snap
         lock.unlock()
+        cloudSync.schedulePersist(snap)
+        cloudSync.notifyChangeHandlersCoalesced()
     }
 
     // MARK: - Watchlist Groups

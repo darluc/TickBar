@@ -125,8 +125,12 @@ final class PopoverViewModel: ObservableObject {
 
     func deleteGroup(id: UUID) {
         try? watchlistRepo.deleteGroup(id: id)
-        reload()
-        refresher.refreshNow()
+        groups.removeAll { $0.id == id }
+        if selectedGroupID == id {
+            selectedGroupID = groups.first?.id ?? WatchlistGroup.defaultID
+        }
+        updateFilteredWatchlist()
+        scheduleQuoteRefresh()
     }
 
     /// 只调整分组顺序，保留当前选择与各组股票，不触发行情刷新。
@@ -160,8 +164,13 @@ final class PopoverViewModel: ObservableObject {
         )
         do {
             try watchlistRepo.upsert(item)
-            reload()
-            refresher.refreshNow()
+            if !allItems.contains(where: { $0.id == item.id }) {
+                allItems.append(item)
+                if item.watchlistId == selectedGroupID {
+                    watchlist.append(item)
+                }
+            }
+            scheduleQuoteRefresh()
             return true
         } catch {
             return false
@@ -173,9 +182,10 @@ final class PopoverViewModel: ObservableObject {
     }
 
     func deleteWatchItem(_ id: UUID) {
+        allItems.removeAll { $0.id == id }
+        watchlist.removeAll { $0.id == id }
         try? watchlistRepo.delete(id: id)
-        reload()
-        refresher.refreshNow()
+        scheduleQuoteRefresh()
     }
 
     /// 用户按住 Option 键拖动重排自选标的顺序
@@ -191,7 +201,7 @@ final class PopoverViewModel: ObservableObject {
 
         let ids = items.map(\.id)
         try? watchlistRepo.reorder(ids: ids)
-        refresher.refreshNow()
+        scheduleQuoteRefresh()
     }
 
     /// 用户按住 Option 键拖动个股到另一个 Watchlist 分组
@@ -209,8 +219,18 @@ final class PopoverViewModel: ObservableObject {
         updated.order = newOrder
 
         try? watchlistRepo.upsert(updated)
-        reload()
-        refresher.refreshNow()
+        if let index = allItems.firstIndex(where: { $0.id == itemID }) {
+            allItems[index] = updated
+        }
+        updateFilteredWatchlist()
+        scheduleQuoteRefresh()
+    }
+
+    private func scheduleQuoteRefresh() {
+        Task { @MainActor in
+            await Task.yield()
+            refresher.refreshNow()
+        }
     }
 
     deinit {

@@ -119,6 +119,8 @@ final class WatchlistCloudSyncService: @unchecked Sendable {
     private let lock = NSLock()
     private var changeHandlers: [UUID: () -> Void] = [:]
     private var externalObserver: NSObjectProtocol?
+    private var notifyCoalesceScheduled = false
+    private(set) var lastPersistedAt: Date?
 
     private let accountAvailable: () -> Bool
     private let keyValueEntitlementAvailable: () -> Bool
@@ -135,14 +137,22 @@ final class WatchlistCloudSyncService: @unchecked Sendable {
         return d
     }()
 
+    private let persistWriter: WatchlistCloudPersistWriter
+
     init(
         store: WatchlistCloudKeyValueStoring = UbiquitousKeyValueStoreAdapter(),
         iCloudAccountAvailable: (() -> Bool)? = nil,
-        keyValueEntitlementAvailable: (() -> Bool)? = nil
+        keyValueEntitlementAvailable: (() -> Bool)? = nil,
+        persistDebounceNanoseconds: UInt64 = 500_000_000
     ) {
         self.store = store
         self.accountAvailable = iCloudAccountAvailable ?? { FileManager.default.ubiquityIdentityToken != nil }
         self.keyValueEntitlementAvailable = keyValueEntitlementAvailable ?? { Self.hasUbiquityKeyValueStoreEntitlement }
+        self.persistWriter = WatchlistCloudPersistWriter(
+            store: store,
+            encoder: encoder,
+            debounceNanoseconds: persistDebounceNanoseconds
+        )
     }
 
     deinit {
@@ -170,7 +180,7 @@ final class WatchlistCloudSyncService: @unchecked Sendable {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.notifyChangeHandlers()
+            self?.notifyChangeHandlersCoalesced()
             handler()
         }
     }
@@ -211,6 +221,7 @@ final class WatchlistCloudSyncService: @unchecked Sendable {
         }
     }
 
+    /// Immediate write (opening sync / seeding only).
     func saveSnapshot(_ snapshot: WatchlistCloudSnapshot) throws {
         var snap = snapshot
         snap.schemaVersion = WatchlistCloudSnapshot.schemaVersion
@@ -220,8 +231,23 @@ final class WatchlistCloudSyncService: @unchecked Sendable {
         guard store.synchronize() else {
             throw WatchlistCloudSyncError.synchronizeFailed
         }
-        notifyChangeHandlers()
+        lastPersistedAt = snap.updatedAt
     }
+
+    /// UI mutations: encode + `synchronize` run debounced off the hot path.
+    func schedulePersist(_ snapshot: WatchlistCloudSnapshot) {
+        Task { await persistWriter.schedule(snapshot) }
+    }
+
+    func flushPendingPersist() async {
+        await persistWriter.flushLatest()
+    }
+
+    #if DEBUG
+    func enqueuePersistForTesting(_ snapshot: WatchlistCloudSnapshot) async {
+        await persistWriter.schedule(snapshot)
+    }
+    #endif
 
     /// 开启同步：有云端数据则用云端；否则把本地快照作为首个云端版本上传。
     @discardableResult
@@ -234,11 +260,26 @@ final class WatchlistCloudSyncService: @unchecked Sendable {
         return resolved.snapshot
     }
 
-    private func notifyChangeHandlers() {
+    func notifyChangeHandlersCoalesced() {
         lock.lock()
+        if notifyCoalesceScheduled {
+            lock.unlock()
+            return
+        }
+        notifyCoalesceScheduled = true
         let handlers = changeHandlers.values
         lock.unlock()
-        handlers.forEach { $0() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.notifyCoalesceScheduled = false
+            self.lock.unlock()
+            handlers.forEach { $0() }
+        }
+    }
+
+    private func notifyChangeHandlers() {
+        notifyChangeHandlersCoalesced()
     }
 
     /// Release builds omit KVS entitlement until Developer ID provisioning is fixed.

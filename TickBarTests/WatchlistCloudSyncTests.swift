@@ -93,6 +93,21 @@ final class WatchlistCloudSyncTests: XCTestCase {
         }, "000001")
     }
 
+    func testSchedulePersistEventuallyWritesWithoutBlockingReader() async throws {
+        let store = InMemoryWatchlistCloudKeyValueStore()
+        let service = WatchlistCloudSyncService(store: store, persistDebounceNanoseconds: 50_000_000)
+        let snap = WatchlistCloudSnapshot(
+            groups: [WatchlistGroup(id: WatchlistGroup.defaultID, name: WatchlistGroup.defaultName)],
+            items: [
+                WatchItem(symbol: SymbolID(code: "TEST", market: .us), name: "Test", watchlistId: WatchlistGroup.defaultID)
+            ]
+        )
+        await service.enqueuePersistForTesting(snap)
+        XCTAssertNil(service.loadSnapshot())
+        await service.flushPendingPersist()
+        XCTAssertEqual(service.loadSnapshot()?.items.first?.symbol.code, "TEST")
+    }
+
     func testActivateUploadsLocalWhenCloudEmpty() throws {
         let store = InMemoryWatchlistCloudKeyValueStore()
         let service = WatchlistCloudSyncService(store: store)
