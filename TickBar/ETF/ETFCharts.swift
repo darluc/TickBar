@@ -74,9 +74,10 @@ struct ETFBarChart: View, Equatable {
 }
 
 enum ETFVolumeChartColors {
-    /// Matches `ETFPanel` volume-band tile for large records (≥ ¥1M).
-    static let large = Color(red: 42 / 255, green: 120 / 255, blue: 214 / 255)
+    /// Large-record slice; kept away from `pulseBrandBlue` and legend orange (previous day).
+    static let large = Color(red: 27 / 255, green: 175 / 255, blue: 122 / 255)
     static let other = SemanticColors.pulseBrandBlue
+    static let otherBarOpacity: Double = 0.45
 }
 
 /// Bars plus dashed comparison lines on one shared Y scale (from zero).
@@ -115,7 +116,7 @@ struct ETFCumulativeMinuteChart: View, Equatable {
                     barPath.addRect(CGRect(x: x, y: topY, width: w, height: baseY - topY))
                 }
             }
-            context.fill(barPath, with: .color(ETFVolumeChartColors.other))
+            context.fill(barPath, with: .color(ETFVolumeChartColors.other.opacity(ETFVolumeChartColors.otherBarOpacity)))
             context.fill(largePath, with: .color(ETFVolumeChartColors.large))
             for line in overlays {
                 var path = Path()

@@ -230,6 +230,7 @@ struct ETFContent: View {
     }
 
     private static func bandColor(_ index: Int) -> Color {
+        if index == StockVolumeBand.large.rawValue { return ETFVolumeChartColors.large }
         let c = [(42.0, 120.0, 214.0), (235.0, 104.0, 52.0), (27.0, 175.0, 122.0)][index]
         return Color(red: c.0 / 255, green: c.1 / 255, blue: c.2 / 255)
     }
