@@ -76,7 +76,7 @@ struct ETFContent: View {
                 }
                 heading(L("etf.section.minutes", comment: "分钟成交额"))
                 if display.bars.isEmpty { empty } else {
-                    ETFMinuteChart(bars: display.bars, cumulative: display.cumulative).equatable()
+                    minuteChartSection
                 }
                 if !display.index.isEmpty {
                     heading(L("etf.section.index", comment: "上证综指"))
@@ -102,6 +102,34 @@ struct ETFContent: View {
         Text(L("etf.empty", comment: "暂无数据，联网后自动加载"))
             .font(.system(size: 11)).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, minHeight: 70)
+    }
+
+    private var minuteChartSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ETFMinuteChart(bars: display.bars, cumulative: display.cumulative, overlays: minuteOverlays)
+                .equatable()
+            if display.previousMinute.isEmpty && display.averageMinute.isEmpty {
+                Text(L("etf.minutes.baselineLoading", comment: "对比曲线加载后显示昨日与均值"))
+                    .font(.system(size: 9)).foregroundStyle(.tertiary)
+            } else {
+                HStack(spacing: 10) {
+                    legend(L("etf.legend.today", comment: "今日"), SemanticColors.pulseBrandBlue)
+                    if !display.previousMinute.isEmpty {
+                        legend(String(display.previousDay.dropFirst(5)), .orange)
+                    }
+                    if !display.averageMinute.isEmpty {
+                        legend(String(format: L("etf.legend.average", comment: "%d 日均值"), display.averageDays), .gray)
+                    }
+                }
+            }
+        }
+    }
+
+    private var minuteOverlays: [ETFSeries] {
+        var series: [ETFSeries] = []
+        if let avg = ETFSeries.denseMinutes(display.averageMinute, color: .gray, dashed: true) { series.append(avg) }
+        if let prev = ETFSeries.denseMinutes(display.previousMinute, color: .orange, dashed: true) { series.append(prev) }
+        return series
     }
 
     // MARK: Cards

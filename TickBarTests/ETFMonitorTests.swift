@@ -96,6 +96,18 @@ final class ETFDataTests: XCTestCase {
         })
     }
 
+    func testMinuteTurnoverSplitsFiveMinuteBarsEvenly() throws {
+        let fiveMin = [Double](repeating: 50, count: ETFTime.barsPerDay)
+        let minutes = ETFBaseline.minuteTurnover(fromFiveMinuteBars: fiveMin)
+        XCTAssertEqual(minutes.count, ETFTime.slotCount)
+        for slot in 0..<min(240, minutes.count) { XCTAssertEqual(minutes[slot], 10, accuracy: 1e-9, "slot \(slot)") }
+        let perDay: [String: Double] = ["2026-11-03": 1, "2026-11-04": 2, "2026-11-05": 5, "2026-11-06": 99]
+        let baseline = try XCTUnwrap(ETFBaseline.build(bars: bars(perDay), liveDay: "2026-11-06"))
+        XCTAssertEqual(baseline.previousMinute[0], 20 * 5 / 5)
+        XCTAssertEqual(baseline.previousMinute.count, ETFTime.slotCount)
+        XCTAssertEqual(baseline.averageMinute?.count, ETFTime.slotCount)
+    }
+
     func testBaselineUsesPreviousSessionAndTwentyDayMean() throws {
         var perDay: [String: Double] = [:]
         for i in 1...25 { perDay[String(format: "2026-10-%02d", i)] = Double(i) }

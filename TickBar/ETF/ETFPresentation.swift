@@ -33,6 +33,9 @@ struct ETFDisplay: Equatable, Sendable {
     var previousDay = ""
     var average: ETFCurve?
     var averageDays = 0
+    /// Per-minute basket turnover from five-minute history (same length as a full session).
+    var previousMinute: [Double] = []
+    var averageMinute: [Double] = []
     /// Today's running turnover relative to the 20-day average / previous day at the same minute.
     var paceAverage: Double?
     var pacePrevious: Double?
@@ -106,6 +109,8 @@ struct ETFDisplay: Equatable, Sendable {
         previousDay = baseline.previousDay
         average = baseline.average
         averageDays = baseline.averageDays
+        previousMinute = baseline.previousMinute
+        averageMinute = baseline.averageMinute ?? []
         if let now = cumulative.last, liveSlot >= 0 {
             func pace(_ curve: ETFCurve?) -> Double? {
                 guard let reference = curve?.value(at: liveSlot), reference > 0 else { return nil }
@@ -127,6 +132,57 @@ struct ETFBaseline: Equatable, Sendable, Codable {
     let previous: ETFCurve
     let average: ETFCurve?
     let averageDays: Int
+    let previousMinute: [Double]
+    let averageMinute: [Double]?
+
+    enum CodingKeys: String, CodingKey {
+        case liveDay, previousDay, previous, average, averageDays, previousMinute, averageMinute
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        liveDay = try c.decode(String.self, forKey: .liveDay)
+        previousDay = try c.decode(String.self, forKey: .previousDay)
+        previous = try c.decode(ETFCurve.self, forKey: .previous)
+        average = try c.decodeIfPresent(ETFCurve.self, forKey: .average)
+        averageDays = try c.decode(Int.self, forKey: .averageDays)
+        previousMinute = try c.decodeIfPresent([Double].self, forKey: .previousMinute) ?? []
+        averageMinute = try c.decodeIfPresent([Double].self, forKey: .averageMinute)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(liveDay, forKey: .liveDay)
+        try c.encode(previousDay, forKey: .previousDay)
+        try c.encode(previous, forKey: .previous)
+        try c.encodeIfPresent(average, forKey: .average)
+        try c.encode(averageDays, forKey: .averageDays)
+        try c.encode(previousMinute, forKey: .previousMinute)
+        try c.encodeIfPresent(averageMinute, forKey: .averageMinute)
+    }
+
+    init(liveDay: String, previousDay: String, previous: ETFCurve, average: ETFCurve?,
+         averageDays: Int, previousMinute: [Double] = [], averageMinute: [Double]? = nil) {
+        self.liveDay = liveDay
+        self.previousDay = previousDay
+        self.previous = previous
+        self.average = average
+        self.averageDays = averageDays
+        self.previousMinute = previousMinute
+        self.averageMinute = averageMinute
+    }
+
+    /// Splits each five-minute bar evenly across its five minute slots (bar close label at slot (k+1)*5).
+    static func minuteTurnover(fromFiveMinuteBars bars: [Double]) -> [Double] {
+        var out = [Double](repeating: 0, count: ETFTime.slotCount)
+        let limit = min(bars.count, ETFTime.barsPerDay)
+        for k in 0..<limit {
+            let slice = bars[k] / 5
+            let start = k * 5
+            for j in 0..<5 where start + j < out.count { out[start + j] = slice }
+        }
+        return out
+    }
 
     /// `bars`: code → day → 48 five-minute turnover values. A day counts only when all 20 ETFs
     /// have every bar, so the curves are never under-counted.
@@ -134,7 +190,7 @@ struct ETFBaseline: Equatable, Sendable, Codable {
         let codes = ETFDescriptor.basket.map(\.code)
         guard codes.allSatisfy({ bars[$0] != nil }) else { return nil }
         let candidates = Set(bars.values.flatMap { $0.keys }).filter { $0 < liveDay }.sorted()
-        var curves: [(day: String, cumulative: [Double])] = []
+        var sessions: [(day: String, perBar: [Double], cumulative: [Double])] = []
         for day in candidates {
             var basket = [Double](repeating: 0, count: ETFTime.barsPerDay)
             var complete = true
@@ -147,18 +203,27 @@ struct ETFBaseline: Equatable, Sendable, Codable {
             }
             guard complete else { continue }
             var sum = 0.0
-            curves.append((day, basket.map { sum += $0; return sum }))
+            sessions.append((day, basket, basket.map { sum += $0; return sum }))
         }
-        guard let last = curves.last else { return nil }
+        guard let last = sessions.last else { return nil }
         let slots = [0] + (1...ETFTime.barsPerDay).map { $0 * 5 }
-        let window = curves.suffix(averageWindow)
+        let window = sessions.suffix(averageWindow)
         var average: ETFCurve?
+        var averageMinute: [Double]?
         if window.count >= minimumAverageDays {
-            let mean = (0..<ETFTime.barsPerDay).map { k in window.reduce(0) { $0 + $1.cumulative[k] } / Double(window.count) }
-            average = ETFCurve(slots: slots, values: [0] + mean)
+            let meanBar = (0..<ETFTime.barsPerDay).map { k in
+                window.reduce(0.0) { $0 + $1.perBar[k] } / Double(window.count)
+            }
+            var cumulativeMean = 0.0
+            let meanCumulative = meanBar.map { cumulativeMean += $0; return cumulativeMean }
+            average = ETFCurve(slots: slots, values: [0] + meanCumulative)
+            averageMinute = minuteTurnover(fromFiveMinuteBars: meanBar)
         }
-        return ETFBaseline(liveDay: liveDay, previousDay: last.day, previous: ETFCurve(slots: slots, values: [0] + last.cumulative),
-                           average: average, averageDays: window.count)
+        let previousMinute = minuteTurnover(fromFiveMinuteBars: last.perBar)
+        return ETFBaseline(liveDay: liveDay, previousDay: last.day,
+                           previous: ETFCurve(slots: slots, values: [0] + last.cumulative),
+                           average: average, averageDays: window.count,
+                           previousMinute: previousMinute, averageMinute: averageMinute)
     }
 }
 

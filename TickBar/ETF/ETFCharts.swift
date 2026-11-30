@@ -73,6 +73,43 @@ struct ETFBarChart: View, Equatable {
     }
 }
 
+/// Bars plus dashed comparison lines on one shared Y scale (from zero).
+struct ETFCumulativeMinuteChart: View, Equatable {
+    let bars: [Double]
+    let overlays: [ETFSeries]
+    let format: (Double) -> String
+
+    static func == (a: Self, b: Self) -> Bool { a.bars == b.bars && a.overlays == b.overlays }
+
+    var body: some View {
+        Canvas { context, size in
+            let plot = ETFPlot(size: size)
+            let overlayValues = overlays.flatMap { zip($0.slots, $0.values).compactMap { s, v in s < bars.count ? v : nil } }
+            let peak = max(bars.max() ?? 0, overlayValues.max() ?? 0, 1)
+            plot.drawAxes(&context, low: 0, high: peak, format: format)
+            var barPath = Path()
+            for (slot, value) in bars.enumerated() where value > 0 {
+                let top = plot.y(value / peak)
+                barPath.addRect(CGRect(x: plot.x(slot) - plot.slotWidth / 2, y: top,
+                                       width: max(plot.slotWidth - 0.6, 0.8), height: plot.y(0) - top))
+            }
+            context.fill(barPath, with: .color(SemanticColors.pulseBrandBlue))
+            for line in overlays {
+                var path = Path()
+                var open = false
+                for (slot, value) in zip(line.slots, line.values) {
+                    guard let value, slot < bars.count else { open = false; continue }
+                    let point = CGPoint(x: plot.x(slot), y: plot.y(value / peak))
+                    if open { path.addLine(to: point) } else { path.move(to: point); open = true }
+                }
+                context.stroke(path, with: .color(line.color),
+                               style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round,
+                                                  dash: line.dashed ? [4, 3] : []))
+            }
+        }
+    }
+}
+
 struct ETFSeries: Equatable {
     let slots: [Int]
     let values: [Double?]
@@ -84,7 +121,13 @@ struct ETFSeries: Equatable {
         ETFSeries(slots: Array(0..<values.count), values: values, color: color)
     }
     static func curve(_ curve: ETFCurve, color: Color, dashed: Bool = false) -> ETFSeries {
-        ETFSeries(slots: curve.slots, values: curve.values, color: color, dashed: dashed)
+        ETFSeries(slots: curve.slots, values: curve.values.map { Optional.some($0) }, color: color, dashed: dashed)
+    }
+
+    /// Dense per-minute values (no interpolation).
+    static func denseMinutes(_ values: [Double], color: Color, dashed: Bool = false) -> ETFSeries? {
+        guard !values.isEmpty else { return nil }
+        return ETFSeries(slots: Array(0..<values.count), values: values, color: color, dashed: dashed)
     }
 }
 
@@ -121,59 +164,25 @@ struct ETFLineChart: View, Equatable {
     }
 }
 
-/// Minute bars with a drag-to-sum selection. The selection is state of this view alone, so a drag
-/// redraws only the highlight and the readout; the bars are skipped through `Equatable`.
+/// Minute bars with optional comparison lines.
 struct ETFMinuteChart: View, Equatable {
     let bars: [Double]
     let cumulative: [Double]
+    let overlays: [ETFSeries]
 
-    @State private var selection: ClosedRange<Int>?
-
-    static func == (a: Self, b: Self) -> Bool { a.bars == b.bars }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            GeometryReader { geo in
-                ZStack {
-                    ETFBarChart(values: bars, color: SemanticColors.pulseBrandBlue) { String(format: "%.1f", $0 / 1e8) }
-                        .equatable()
-                        .chartAccessibility(L("etf.section.minutes", comment: "分钟成交额"),
-                                            value: String(format: "%.2f %@", (cumulative.last ?? 0) / 1e8, L("etf.unit", comment: "亿元")))
-                    if let selection {
-                        Canvas { context, size in
-                            let plot = ETFPlot(size: size)
-                            let left = plot.x(selection.lowerBound) - plot.slotWidth / 2
-                            let right = plot.x(selection.upperBound) + plot.slotWidth / 2
-                            context.fill(Path(CGRect(x: left, y: ETFPlot.top, width: right - left, height: plot.height)),
-                                         with: .color(SemanticColors.pulseBrandBlue.opacity(0.16)))
-                        }
-                        .allowsHitTesting(false)
-                    }
-                }
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 3).onChanged { value in
-                    let plot = ETFPlot(size: geo.size)
-                    let a = plot.slot(atX: value.startLocation.x), b = plot.slot(atX: value.location.x)
-                    let range = min(a, b)...max(a, b)
-                    if range != selection { selection = range }
-                })
-                .onTapGesture { selection = nil }
-            }
-            .frame(height: 125)
-            Text(readout).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
-        }
+    init(bars: [Double], cumulative: [Double], overlays: [ETFSeries] = []) {
+        self.bars = bars
+        self.cumulative = cumulative
+        self.overlays = overlays
     }
 
-    private var readout: String {
-        guard let selection else { return L("etf.selection.hint", comment: "拖选查看区间成交额") }
-        let last = cumulative.count - 1
-        guard last >= 0, selection.lowerBound <= last else {
-            return String(format: L("etf.selection", comment: "选区成交额 %@ 亿 · %@–%@"), "0.00",
-                          ETFTime.label(slot: selection.lowerBound), ETFTime.label(slot: selection.upperBound))
-        }
-        let upper = min(selection.upperBound, last)
-        let amount = cumulative[upper] - (selection.lowerBound > 0 ? cumulative[selection.lowerBound - 1] : 0)
-        return String(format: L("etf.selection", comment: "选区成交额 %@ 亿 · %@–%@"), String(format: "%.2f", amount / 1e8),
-                      ETFTime.label(slot: selection.lowerBound), ETFTime.label(slot: selection.upperBound))
+    static func == (a: Self, b: Self) -> Bool { a.bars == b.bars && a.overlays == b.overlays }
+
+    var body: some View {
+        ETFCumulativeMinuteChart(bars: bars, overlays: overlays) { String(format: "%.1f", $0 / 1e8) }
+            .equatable()
+            .frame(height: 125)
+            .chartAccessibility(L("etf.section.minutes", comment: "分钟成交额"),
+                                value: String(format: "%.2f %@", (cumulative.last ?? 0) / 1e8, L("etf.unit", comment: "亿元")))
     }
 }

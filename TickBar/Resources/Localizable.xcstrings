@@ -7036,6 +7036,22 @@
         }
       }
     },
+    "etf.minutes.baselineLoading" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yesterday and average lines appear after comparison curves load"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对比曲线加载后显示昨日与均值"
+          }
+        }
+      }
+    },
     "etf.legend.today": {
       "localizations": {
         "en": {
