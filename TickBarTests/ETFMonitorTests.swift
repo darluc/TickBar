@@ -96,6 +96,19 @@ final class ETFDataTests: XCTestCase {
         })
     }
 
+    func testBaselineBackfillsMinuteSeriesFromCumulativeCurves() throws {
+        var perDay: [String: Double] = ["2026-11-03": 1, "2026-11-04": 2, "2026-11-05": 5]
+        let built = try XCTUnwrap(ETFBaseline.build(bars: bars(perDay), liveDay: "2026-11-06"))
+        let legacy = ETFBaseline(liveDay: built.liveDay, previousDay: built.previousDay,
+                                 previous: built.previous, average: built.average,
+                                 averageDays: built.averageDays)
+        XCTAssertTrue(legacy.previousMinute.isEmpty)
+        let filled = legacy.fillingMinuteSeriesIfNeeded()
+        XCTAssertFalse(filled.previousMinute.isEmpty)
+        XCTAssertEqual(filled.previousMinute.count, ETFTime.slotCount)
+        XCTAssertEqual(filled.previousMinute, built.previousMinute)
+    }
+
     func testMinuteTurnoverSplitsFiveMinuteBarsEvenly() throws {
         let fiveMin = [Double](repeating: 50, count: ETFTime.barsPerDay)
         let minutes = ETFBaseline.minuteTurnover(fromFiveMinuteBars: fiveMin)

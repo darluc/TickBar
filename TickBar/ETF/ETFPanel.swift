@@ -108,7 +108,8 @@ struct ETFContent: View {
         VStack(alignment: .leading, spacing: 6) {
             ETFMinuteChart(bars: display.bars, cumulative: display.cumulative, overlays: minuteOverlays)
                 .equatable()
-            if display.previousMinute.isEmpty && display.averageMinute.isEmpty {
+            if display.previousMinute.isEmpty && display.averageMinute.isEmpty
+                && display.previous == nil && display.average == nil {
                 Text(L("etf.minutes.baselineLoading", comment: "对比曲线加载后显示昨日与均值"))
                     .font(.system(size: 9)).foregroundStyle(.tertiary)
             } else {

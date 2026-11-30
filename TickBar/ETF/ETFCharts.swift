@@ -127,7 +127,7 @@ struct ETFSeries: Equatable {
     /// Dense per-minute values (no interpolation).
     static func denseMinutes(_ values: [Double], color: Color, dashed: Bool = false) -> ETFSeries? {
         guard !values.isEmpty else { return nil }
-        return ETFSeries(slots: Array(0..<values.count), values: values, color: color, dashed: dashed)
+        return ETFSeries(slots: Array(0..<values.count), values: values.map { Optional.some($0) }, color: color, dashed: dashed)
     }
 }
 

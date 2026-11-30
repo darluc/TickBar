@@ -14,7 +14,7 @@ struct ETFBaselineCache: Sendable {
         guard let url, let data = try? Data(contentsOf: url),
               let baseline = try? JSONDecoder().decode(ETFBaseline.self, from: data),
               baseline.liveDay == day else { return nil }
-        return baseline
+        return baseline.fillingMinuteSeriesIfNeeded()
     }
 
     func save(_ baseline: ETFBaseline) {

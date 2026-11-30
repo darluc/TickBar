@@ -105,12 +105,13 @@ struct ETFDisplay: Equatable, Sendable {
 
     mutating func applyBaseline(_ baseline: ETFBaseline?) {
         guard let baseline, baseline.liveDay == day else { return }
-        previous = baseline.previous
-        previousDay = baseline.previousDay
-        average = baseline.average
-        averageDays = baseline.averageDays
-        previousMinute = baseline.previousMinute
-        averageMinute = baseline.averageMinute ?? []
+        let filled = baseline.fillingMinuteSeriesIfNeeded()
+        previous = filled.previous
+        previousDay = filled.previousDay
+        average = filled.average
+        averageDays = filled.averageDays
+        previousMinute = filled.previousMinute
+        averageMinute = filled.averageMinute ?? []
         if let now = cumulative.last, liveSlot >= 0 {
             func pace(_ curve: ETFCurve?) -> Double? {
                 guard let reference = curve?.value(at: liveSlot), reference > 0 else { return nil }
@@ -184,6 +185,23 @@ struct ETFBaseline: Equatable, Sendable, Codable {
         return out
     }
 
+    /// Older `etf-baseline.json` files only stored cumulative curves; derive minute overlays from them.
+    func fillingMinuteSeriesIfNeeded() -> ETFBaseline {
+        var prevMin = previousMinute
+        var avgMin = averageMinute
+        if prevMin.isEmpty, previous.values.count >= 2 {
+            let perBar = (0..<previous.values.count - 1).map { previous.values[$0 + 1] - previous.values[$0] }
+            prevMin = Self.minuteTurnover(fromFiveMinuteBars: perBar)
+        }
+        if avgMin == nil || avgMin?.isEmpty == true, let average, average.values.count >= 2 {
+            let perBar = (0..<average.values.count - 1).map { average.values[$0 + 1] - average.values[$0] }
+            avgMin = Self.minuteTurnover(fromFiveMinuteBars: perBar)
+        }
+        guard prevMin != previousMinute || avgMin != averageMinute else { return self }
+        return ETFBaseline(liveDay: liveDay, previousDay: previousDay, previous: previous,
+                           average: average, averageDays: averageDays,
+                           previousMinute: prevMin, averageMinute: avgMin)
+    }
     /// `bars`: code → day → 48 five-minute turnover values. A day counts only when all 20 ETFs
     /// have every bar, so the curves are never under-counted.
     static func build(bars: [String: [String: [Double?]]], liveDay: String) -> ETFBaseline? {
@@ -398,7 +416,17 @@ actor ETFWorker: ETFRefreshing {
             }
         }
 
-        let display = ETFDisplay.build(quotes: quotes, minutes: minutes, baseline: baseline,
+        let normalizedBaseline: ETFBaseline? = {
+            guard let baseline else { return nil }
+            let filled = baseline.fillingMinuteSeriesIfNeeded()
+            if filled != baseline {
+                self.baseline = filled
+                baselineCache.save(filled)
+            }
+            return filled
+        }()
+
+        let display = ETFDisplay.build(quotes: quotes, minutes: minutes, baseline: normalizedBaseline,
                                        trades: tradesDay == displayDay ? trades : [:])
         outcome.baselineMissing = !display.isEmpty && display.previous == nil
         outcome.display = display
@@ -451,11 +479,17 @@ actor ETFWorker: ETFRefreshing {
     }
 
     func prepareBaseline(for day: String) async -> ETFBaseline? {
-        if baseline?.liveDay == day { return baseline }
+        if let existing = baseline, existing.liveDay == day {
+            let filled = existing.fillingMinuteSeriesIfNeeded()
+            baseline = filled
+            return filled
+        }
         // Reuse today's curves after a restart or upgrade instead of refetching them.
         if let cached = baselineCache.load(day: day) {
-            baseline = cached
-            return cached
+            let filled = cached.fillingMinuteSeriesIfNeeded()
+            baseline = filled
+            if filled != cached { baselineCache.save(filled) }
+            return filled
         }
         if baselineRetryDay == day && Date() < baselineRetryAfter { return nil }
         await loadBaseline(for: day)

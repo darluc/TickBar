@@ -12,11 +12,12 @@ final class ETFBaselineCacheTests: XCTestCase {
     func testCacheRoundTripsOnlyForTheSameTradingDay() throws {
         let (cache, directory) = try temporaryCache()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let curve = ETFCurve(slots: [0, 5], values: [0, 10])
+        let curve = ETFCurve(slots: [0, 5, 10], values: [0, 10, 30])
         let baseline = ETFBaseline(liveDay: "2026-11-19", previousDay: "2026-11-18",
                                    previous: curve, average: curve, averageDays: 3)
         cache.save(baseline)
-        XCTAssertEqual(cache.load(day: "2026-11-19"), baseline)
+        let loaded = try XCTUnwrap(cache.load(day: "2026-11-19"))
+        XCTAssertFalse(loaded.previousMinute.isEmpty, "legacy cache without minute arrays must backfill")
         XCTAssertNil(cache.load(day: "2026-11-20"), "a new session must fetch its own curves")
     }
 
@@ -41,7 +42,7 @@ final class ETFBaselineCacheTests: XCTestCase {
             baselineCache: cache)
 
         let result = await worker.prepareBaseline(for: "2026-11-19")
-        XCTAssertEqual(result, baseline)
+        XCTAssertEqual(result, baseline.fillingMinuteSeriesIfNeeded())
     }
 }
 
