@@ -55,6 +55,38 @@ final class TickBarMCPTools {
         return try Self.encode(response)
     }
 
+    func getEtfBasketHistoryDays() async throws -> String {
+        guard let container else { throw TickBarMCPError.internalFailure("TickBar is not ready") }
+        guard container.etfBasketHistory.preferences.isEnabled else {
+            return try Self.encode(MCPEtfHistoryDaysResponse(enabled: false, days: []))
+        }
+        let days = await container.etfBasketHistory.availableDays()
+        return try Self.encode(MCPEtfHistoryDaysResponse(enabled: true, days: days))
+    }
+
+    func getEtfBasketHistorySession(arguments: [String: Any]) async throws -> String {
+        guard let container else { throw TickBarMCPError.internalFailure("TickBar is not ready") }
+        guard let day = arguments["sessionDay"] as? String, !day.isEmpty else {
+            throw TickBarMCPError.invalidArgument("sessionDay is required")
+        }
+        guard container.etfBasketHistory.preferences.isEnabled else {
+            throw TickBarMCPError.invalidArgument("ETF basket history is disabled in settings")
+        }
+        guard let display = await container.etfBasketHistory.loadDisplay(day: day) else {
+            throw TickBarMCPError.invalidArgument("no archive for \(day)")
+        }
+        return try Self.encode(MCPEtfSnapshotBuilder.build(
+            display: display,
+            paused: container.etfMonitor.paused,
+            refreshing: false,
+            panelVisible: container.etfMonitor.mcpPanelVisible,
+            market: container.etfMonitor.mcpMarketStatus(),
+            statusText: L("etf.history.archived"),
+            warning: false,
+            lastSuccessfulRefresh: nil
+        ))
+    }
+
     private static func encode<T: Encodable>(_ value: T) throws -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -65,6 +97,11 @@ final class TickBarMCPTools {
         }
         return text
     }
+}
+
+private struct MCPEtfHistoryDaysResponse: Encodable {
+    let enabled: Bool
+    let days: [String]
 }
 
 enum TickBarMCPError: Error, LocalizedError {

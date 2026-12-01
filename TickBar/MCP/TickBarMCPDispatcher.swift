@@ -31,6 +31,20 @@ struct TickBarMCPDispatcher {
                     "description": "ETF basket snapshot: turnover totals, historical pace vs previous session and multi-day average, large/medium/small trade-size bands, and per-ETF ranking.",
                     "inputSchema": ["type": "object", "properties": [:]],
                 ],
+                [
+                    "name": "get_etf_basket_history_days",
+                    "description": "List archived basket session days when ETF basket history is enabled in settings.",
+                    "inputSchema": ["type": "object", "properties": [:]],
+                ],
+                [
+                    "name": "get_etf_basket_history_session",
+                    "description": "Load a finalized basket history session (minute bands, no live ranking). Requires sessionDay yyyy-MM-dd.",
+                    "inputSchema": [
+                        "type": "object",
+                        "required": ["sessionDay"],
+                        "properties": ["sessionDay": ["type": "string", "description": "Trading day in Asia/Shanghai"]],
+                    ],
+                ],
             ]
             return jsonResponse(id: id, result: ["tools": toolsList])
         case "tools/call":
@@ -46,6 +60,11 @@ struct TickBarMCPDispatcher {
                     payload = try await tools.getStockQuotes(arguments: args)
                 case "get_etf_snapshot":
                     payload = try await tools.getEtfSnapshot()
+                case "get_etf_basket_history_days":
+                    payload = try await tools.getEtfBasketHistoryDays()
+                case "get_etf_basket_history_session":
+                    let args = (params["arguments"] as? [String: Any]) ?? [:]
+                    payload = try await tools.getEtfBasketHistorySession(arguments: args)
                 default:
                     return toolResult(id: id, text: "Unknown tool: \(name)", isError: true)
                 }
