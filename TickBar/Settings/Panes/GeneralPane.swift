@@ -128,6 +128,8 @@ private struct GeneralPaneContent: View {
 
             MCPSettingsSection(container: container)
 
+            ETFBasketHistorySettingsSection(container: container)
+
             Section(header: Text(L("settings.icloudWatchlistSection", comment: "")).font(.headline)) {
                 Toggle(L("settings.icloudWatchlistSync", comment: ""), isOn: $iCloudWatchlistSync)
                     .disabled(iCloudSyncBlockedReason != .none)

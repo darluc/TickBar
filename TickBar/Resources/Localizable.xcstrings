@@ -4486,7 +4486,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-          "state": "translated",
+            "state": "translated",
             "value": "Could not sync watchlist to iCloud. Try again later."
           }
         },
@@ -7036,34 +7036,34 @@
         }
       }
     },
-    "etf.minutes.baselineLoading" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yesterday and average lines appear after comparison curves load"
+    "etf.minutes.baselineLoading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yesterday and average lines appear after comparison curves load"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "对比曲线加载后显示昨日与均值"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对比曲线加载后显示昨日与均值"
           }
         }
       }
     },
-    "etf.legend.todayOther" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Other turnover"
+    "etf.legend.todayOther": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other turnover"
           }
         },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其余成交"
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其余成交"
           }
         }
       }
@@ -7544,6 +7544,182 @@
           "stringUnit": {
             "state": "translated",
             "value": "仅本机回环访问。请保持 TickBar 运行。Bearer 令牌保存在钥匙串，不会进入应用备份。"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.section": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ETF 篮子历史"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ETF basket history"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.enabled": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存篮子大/中/小成交额历史"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save basket large/medium/small turnover history"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.enabled.hint": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认关闭。仅保存 20 只宽基合并后的篮子数据，不含单只 ETF。收盘后写入本地压缩文件。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off by default. Stores compressed merged-basket data only, finalized after the session."
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.cloud": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 iCloud 同步篮子历史"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync basket history via iCloud"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.cloud.hint": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认关闭。仅上传已收盘 finalize 的日文件。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off by default. Uploads finalized daily files only."
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.retention": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地保留天数"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local retention (days)"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.clearLocal": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除本地篮子历史"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear local basket history"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.clearCloud": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除 iCloud 篮子历史"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear iCloud basket history"
+          }
+        }
+      }
+    },
+    "etf.history.session": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交易日"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session"
+          }
+        }
+      }
+    },
+    "etf.history.live": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live"
+          }
+        }
+      }
+    },
+    "etf.history.archived": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "历史归档"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived session"
           }
         }
       }
