@@ -69,7 +69,8 @@ final class TencentETFTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let client = HTTPClient(session: session)
         let worker = ETFWorker(service: ETFService(http: client, gate: ETFRequestGate(spacing: 0)),
-                               fallback: TencentETFService(http: client, gate: ETFRequestGate(spacing: 0)))
+                               fallback: TencentETFService(http: client, gate: ETFRequestGate(spacing: 0),
+                                                          minuteGate: ETFRequestGate(spacing: 0)))
         let outcome = await worker.refresh()
         XCTAssertEqual(outcome.failedMinutes, 0)
         XCTAssertEqual(outcome.fallbackMinutes, 1)
@@ -84,7 +85,8 @@ final class TencentETFTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let client = HTTPClient(session: session)
         let primary = ETFService(http: client, gate: ETFRequestGate(spacing: 0))
-        let fallback = TencentETFService(http: client, gate: ETFRequestGate(spacing: 0))
+        let fallback = TencentETFService(http: client, gate: ETFRequestGate(spacing: 0),
+                                         minuteGate: ETFRequestGate(spacing: 0))
         let outcome = await ETFWorker(service: primary, fallback: fallback).refresh()
         XCTAssertEqual(outcome.display.quoteCount, 20)
         XCTAssertEqual(outcome.display.minuteCount, 20)
@@ -93,6 +95,46 @@ final class TencentETFTests: XCTestCase {
         XCTAssertTrue(outcome.fallbackQuotes)
         XCTAssertEqual(outcome.fallbackMinutes, 20)
         XCTAssertTrue(outcome.baselineMissing)
+    }
+
+    func testMinuteBarParsingMapsBarCloseLabelsAndMergesOpeningMinute() throws {
+        let series = try XCTUnwrap(ETFService.parseMinuteBars([
+            "2026-12-01 09:31,4.02,1500",
+            "2026-12-01 09:32,4.03,900",
+            "2026-12-01 11:30,4.04,700",
+            "2026-12-01 13:01,4.05,600",
+            "2026-12-01 15:00,4.06,500"
+        ]))
+        XCTAssertEqual(series.day, "2026-12-01")
+        XCTAssertTrue(series.combinesOpeningMinute)
+        XCTAssertEqual(series.amount[0], 1500, "09:31 bar carries auction + first minute")
+        XCTAssertNil(series.amount[1])
+        XCTAssertEqual(series.amount[2], 900)
+        XCTAssertEqual(series.amount[120], 700)
+        XCTAssertEqual(series.amount[121], 600)
+        XCTAssertEqual(series.amount[240], 500)
+        XCTAssertEqual(series.lastSlot, 240)
+        XCTAssertNil(ETFService.parseMinuteBars(["garbage"]))
+    }
+
+    func testMinuteMergeKeepsOpeningMinuteFromBeingDoubleCounted() throws {
+        var trends = ETFMinuteSeries(day: "2026-12-01",
+                                     amount: [Double?](repeating: nil, count: ETFTime.slotCount),
+                                     close: [Double?](repeating: nil, count: ETFTime.slotCount))
+        trends.amount[0] = 5
+        trends.amount[1] = 13
+        trends.amount[2] = 9
+        let kline = try XCTUnwrap(ETFService.parseMinuteBars([
+            "2026-12-01 09:31,4.02,18",
+            "2026-12-01 09:32,4.03,9"
+        ]))
+        let merged = try XCTUnwrap(ETFWorker.mergeMinutes(trends, kline))
+        XCTAssertEqual(merged.amount[0], 18)
+        XCTAssertNil(merged.amount[1], "auction and first minute stay merged; no second count")
+        XCTAssertEqual(merged.amount[2], 9)
+        let recovered = try XCTUnwrap(ETFWorker.mergeMinutes(merged, trends))
+        XCTAssertEqual(recovered.amount[0], 5)
+        XCTAssertEqual(recovered.amount[1], 13, "a working trends response restores the split")
     }
 
     func testBaselineRequestsUseTheirOwnGate() async throws {

@@ -55,6 +55,19 @@ struct ETFService: Sendable {
         return days
     }
 
+    /// One-minute turnover on `push2his` when the realtime trends endpoint is blocked.
+    /// Rows are bar-close labelled: 09:31 carries the opening auction plus the first minute.
+    func minuteBars(secid: String) async throws -> ETFMinuteSeries {
+        let data = try await fetch("push2his.eastmoney.com", "stock/kline/get", [
+            "secid": secid, "klt": "1", "fqt": "0", "lmt": "\(ETFTime.slotCount)", "end": "20500101",
+            "fields1": "f1,f2,f3", "fields2": "f51,f53,f57"
+        ], gate: historyGate)
+        guard let series = Self.parseMinuteBars(Self.body(data)?.klines ?? []) else {
+            throw ETFDataError.invalidResponse
+        }
+        return series
+    }
+
     // MARK: Parsing
 
     private struct Envelope: Decodable {
@@ -133,5 +146,36 @@ struct ETFService: Sendable {
             days[String(t.day), default: [Double?](repeating: nil, count: ETFTime.barsPerDay)][t.slot / 5 - 1] = value
         }
         return days
+    }
+
+    /// Rows are `yyyy-MM-dd HH:mm,close,amount`, labelled by bar close. The 09:31 bar merges the
+    /// opening auction with the first minute, so it maps to slot 0 and slot 1 stays empty; every
+    /// later bar label already equals its trends slot (09:32...11:30, 13:01...15:00).
+    static func parseMinuteBars(_ rows: [String]) -> ETFMinuteSeries? {
+        var day: Substring?
+        var amount = [Double?](repeating: nil, count: ETFTime.slotCount)
+        var close = amount
+        for row in rows {
+            let f = row.split(separator: ",", omittingEmptySubsequences: false)
+            guard f.count >= 3, let t = ETFTime.parse(f[0]),
+                  let price = Double(f[1]), price.isFinite, price > 0,
+                  let value = Double(f[2]), value.isFinite, value >= 0 else { continue }
+            if let current = day {
+                if t.day < current { continue }
+                if t.day > current {
+                    day = t.day
+                    amount = [Double?](repeating: nil, count: ETFTime.slotCount)
+                    close = amount
+                }
+            } else { day = t.day }
+            guard t.slot >= 1 else { continue }
+            let slot = t.slot == 1 ? 0 : t.slot
+            amount[slot] = value
+            close[slot] = price
+        }
+        guard let day else { return nil }
+        var series = ETFMinuteSeries(day: String(day), amount: amount, close: close)
+        series.combinesOpeningMinute = true
+        return series
     }
 }

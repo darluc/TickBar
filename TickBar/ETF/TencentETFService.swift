@@ -4,11 +4,16 @@ import Foundation
 struct TencentETFService: Sendable {
     let http: HTTPClient
     let gate: ETFRequestGate
+    /// Minute fallbacks can arrive as a whole basket at once; a slower gate keeps Tencent
+    /// from throttling every request after East Money is blocked.
+    let minuteGate: ETFRequestGate
 
     init(http: HTTPClient = HTTPClient(defaultHeaders: ["Referer": "https://gu.qq.com/"]),
-         gate: ETFRequestGate = ETFRequestGate()) {
+         gate: ETFRequestGate = ETFRequestGate(),
+         minuteGate: ETFRequestGate = ETFRequestGate(spacing: 0.6)) {
         self.http = http
         self.gate = gate
+        self.minuteGate = minuteGate
     }
 
     static func symbol(code: String) -> String {
@@ -30,7 +35,7 @@ struct TencentETFService: Sendable {
         let symbol = Self.symbol(code: code)
         var url = URLComponents(string: "https://web.ifzq.gtimg.cn/appstock/app/minute/query")!
         url.queryItems = [URLQueryItem(name: "code", value: symbol)]
-        let data = try await etfRequest(gate: gate) { try await http.fetchData(url: url.url!, timeout: 10) }
+        let data = try await etfRequest(gate: minuteGate) { try await http.fetchData(url: url.url!, timeout: 10) }
         return try Self.parseMinutes(data, symbol: symbol)
     }
 

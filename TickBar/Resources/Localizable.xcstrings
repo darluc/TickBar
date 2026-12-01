@@ -6,13 +6,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "腾讯备用 · 分时 %d 只"
+            "value": "备用源 · 分时 %d 只"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tencent fallback · %d minute series"
+            "value": "Fallback source · %d minute series"
           }
         }
       }

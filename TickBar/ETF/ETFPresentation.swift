@@ -310,6 +310,13 @@ actor ETFWorker: ETFRefreshing {
             }), let merged = Self.mergeMinutes(cachedMinutes[target.0], value) {
                 return (target.0, merged, false)
             }
+            // The realtime trends host is more aggressively throttled than the history host;
+            // its 1-minute bars keep the chart alive without adding another provider.
+            if let value = await etfAttempt(source: "East Money bars", operation: "minutes \(target.0)", {
+                try await service.minuteBars(secid: target.1)
+            }), let merged = Self.mergeMinutes(cachedMinutes[target.0], value) {
+                return (target.0, merged, true)
+            }
             if let value = await etfAttempt(source: "Tencent", operation: "minutes \(target.0)", {
                 try await fallback.minutes(code: target.0)
             }), let merged = Self.mergeMinutes(cachedMinutes[target.0], value) {
@@ -345,6 +352,13 @@ actor ETFWorker: ETFRefreshing {
         }
         let recovered = await concurrently(stale, limit: 6) { entry -> (String, ETFMinuteSeries?, Bool) in
             guard !entry.2, let existing = entry.1 else { return entry }
+            if let secid = ETFDescriptor.basket.first(where: { $0.code == entry.0 })?.secid,
+               let value = await etfAttempt(source: "East Money bars", operation: "stale minutes \(entry.0)", {
+                   try await service.minuteBars(secid: secid)
+               }), let merged = Self.mergeMinutes(existing, value),
+               merged.day > existing.day || merged.lastSlot > existing.lastSlot {
+                return (entry.0, merged, true)
+            }
             guard let value = await etfAttempt(source: "Tencent", operation: "stale minutes \(entry.0)", {
                 try await fallback.minutes(code: entry.0)
             }), let merged = Self.mergeMinutes(existing, value),
@@ -488,6 +502,8 @@ actor ETFWorker: ETFRefreshing {
 
     /// Reject older or truncated responses; fill gaps from the existing same-day series.
     /// Values present in a current response still replace old values, allowing corrections.
+    /// A kline fallback merges the opening auction into slot 0, so its missing slot 1 is never
+    /// filled from a trends series — that would count the first minute twice.
     static func mergeMinutes(_ cached: ETFMinuteSeries?, _ incoming: ETFMinuteSeries) -> ETFMinuteSeries? {
         guard let cached else { return incoming }
         if incoming.day < cached.day { return nil }
@@ -495,10 +511,10 @@ actor ETFWorker: ETFRefreshing {
         guard incoming.lastSlot >= cached.lastSlot else { return nil }
         var merged = incoming
         for slot in 0..<min(merged.amount.count, cached.amount.count) {
-            if merged.amount[slot] == nil {
-                merged.amount[slot] = cached.amount[slot]
-                merged.close[slot] = cached.close[slot]
-            }
+            guard merged.amount[slot] == nil else { continue }
+            if incoming.combinesOpeningMinute && slot <= 1 { continue }
+            merged.amount[slot] = cached.amount[slot]
+            merged.close[slot] = cached.close[slot]
         }
         return merged
     }
@@ -559,6 +575,7 @@ struct ETFOutcome: Sendable {
     var failedMinutes = 0
     var baselineMissing = false
     var fallbackQuotes = false
+    /// Minute series served by a non-primary source (East Money history bars or Tencent).
     var fallbackMinutes = 0
     var failedVolumeDetails = 0
     /// The realtime gate is cooling down after throttling or repeated transport failures;

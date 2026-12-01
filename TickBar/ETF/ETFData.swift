@@ -108,6 +108,10 @@ struct ETFMinuteSeries: Sendable {
     /// Indexed by slot; nil where the exchange sent no row.
     var amount: [Double?]
     var close: [Double?]
+    /// True for 1-minute kline fallbacks: slot 0 already includes the opening auction and the
+    /// first trading minute together, so slot 1 stays nil and must not be gap-filled from a
+    /// trends series (that would count the first minute twice).
+    var combinesOpeningMinute = false
     var lastSlot: Int { amount.lastIndex { $0 != nil } ?? -1 }
 }
 
