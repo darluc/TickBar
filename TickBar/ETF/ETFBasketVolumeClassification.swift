@@ -47,6 +47,40 @@ struct ETFBasketVolumeClassification: Equatable, Sendable {
         return out
     }
 
+    /// Per-minute basket band amounts (yuan); `nil` when the minute is not detail-reconciled.
+    static func minuteBandAmounts(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
+                                  day: String, throughSlot: Int)
+    -> (large: [Double?], medium: [Double?], small: [Double?]) {
+        guard throughSlot >= 0 else {
+            return ([], [], [])
+        }
+        var large = [Double?](repeating: nil, count: throughSlot + 1)
+        var medium = [Double?](repeating: nil, count: throughSlot + 1)
+        var small = [Double?](repeating: nil, count: throughSlot + 1)
+        for code in Set(ETFDescriptor.basket.map(\.code)) {
+            guard let series = minutes[code], series.day == day else { continue }
+            let grouped = Dictionary(grouping: trades[code] ?? [], by: \.slot)
+            for slot in 0...throughSlot {
+                guard let total = series.amount[slot], total > 0 else { continue }
+                let records = grouped[slot] ?? []
+                let detailTurnover = records.reduce(0) { $0 + $1.estimatedAmount }
+                guard !records.isEmpty, detailTurnover > 0, matches(detailTurnover, total) else { continue }
+                var l = 0.0, m = 0.0, s = 0.0
+                for trade in records {
+                    switch trade.band {
+                    case .large: l += trade.estimatedAmount
+                    case .medium: m += trade.estimatedAmount
+                    case .small: s += trade.estimatedAmount
+                    }
+                }
+                large[slot] = (large[slot] ?? 0) + l
+                medium[slot] = (medium[slot] ?? 0) + m
+                small[slot] = (small[slot] ?? 0) + s
+            }
+        }
+        return (large, medium, small)
+    }
+
     /// Per-minute basket large-record turnover (yuan); `nil` when the minute is not detail-reconciled.
     static func minuteLargeAmounts(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
                                    day: String, throughSlot: Int) -> [Double?] {

@@ -269,6 +269,7 @@ actor ETFWorker: ETFRefreshing {
     private let historyFallback: SinaETFHistoryService
     private let baselineCache: ETFBaselineCache
     private let volumeDetails: ETFVolumeDetailsService
+    private let historyArchiver: ETFBasketHistoryArchiver?
     private var trades: [String: [StockVolumeTrade]] = [:]
     private var detailRows: [String: [String]] = [:]
     private var detailRefreshSlot: [String: Int] = [:]
@@ -284,12 +285,14 @@ actor ETFWorker: ETFRefreshing {
     init(service: ETFService = ETFService(), fallback: TencentETFService = TencentETFService(),
          historyFallback: SinaETFHistoryService = SinaETFHistoryService(),
          baselineCache: ETFBaselineCache = ETFBaselineCache(),
-         volumeDetails: ETFVolumeDetailsService? = nil) {
+         volumeDetails: ETFVolumeDetailsService? = nil,
+         historyArchiver: ETFBasketHistoryArchiver? = nil) {
         self.service = service
         self.fallback = fallback
         self.historyFallback = historyFallback
         self.baselineCache = baselineCache
         self.volumeDetails = volumeDetails ?? ETFVolumeDetailsService(gate: ETFRequestGate(spacing: 0.3))
+        self.historyArchiver = historyArchiver
     }
 
     func refresh() async -> ETFOutcome {
@@ -446,6 +449,13 @@ actor ETFWorker: ETFRefreshing {
         outcome.baselineMissing = !display.isEmpty && display.previous == nil
         outcome.display = display
         outcome.rateLimited = await service.gate.isCoolingDown()
+        if let historyArchiver {
+            await historyArchiver.maybeFinalize(
+                display: display,
+                minutes: minutes,
+                trades: tradesDay == displayDay ? trades : [:]
+            )
+        }
         return outcome
     }
 

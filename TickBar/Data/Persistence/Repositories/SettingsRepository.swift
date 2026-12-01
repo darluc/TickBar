@@ -88,6 +88,9 @@ struct SettingsRepository {
         static let proxyPort = "proxy_port"
         static let mcpEnabled = "mcp_enabled"
         static let iCloudWatchlistSync = "icloud_watchlist_sync"
+        static let etfBasketHistoryEnabled = "etf_basket_history_enabled"
+        static let etfBasketHistoryCloudSync = "etf_basket_history_cloud_sync"
+        static let etfBasketHistoryRetentionDays = "etf_basket_history_retention_days"
 
         /// 拼出市场对应的 override key,避免外部各自拼字符串
         static func marketOverride(_ market: Market) -> String {
@@ -115,6 +118,31 @@ struct SettingsRepository {
 
     func setICloudWatchlistSyncEnabled(_ enabled: Bool) throws {
         try set(Keys.iCloudWatchlistSync, enabled ? "1" : "0")
+    }
+
+    var etfBasketHistoryEnabled: Bool {
+        string(Keys.etfBasketHistoryEnabled) == "1"
+    }
+
+    func setEtfBasketHistoryEnabled(_ enabled: Bool) throws {
+        try set(Keys.etfBasketHistoryEnabled, enabled ? "1" : "0")
+    }
+
+    var etfBasketHistoryCloudSyncEnabled: Bool {
+        string(Keys.etfBasketHistoryCloudSync) == "1"
+    }
+
+    func setEtfBasketHistoryCloudSyncEnabled(_ enabled: Bool) throws {
+        try set(Keys.etfBasketHistoryCloudSync, enabled ? "1" : "0")
+    }
+
+    var etfBasketHistoryRetentionDays: Int {
+        if let s = string(Keys.etfBasketHistoryRetentionDays), let v = Int(s), (30...365).contains(v) { return v }
+        return 90
+    }
+
+    func setEtfBasketHistoryRetentionDays(_ days: Int) throws {
+        try set(Keys.etfBasketHistoryRetentionDays, "\(min(365, max(30, days)))")
     }
 
     /// FX 自动刷新间隔(秒)。0 = 关闭自动刷新。

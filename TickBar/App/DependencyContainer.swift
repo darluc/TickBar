@@ -21,6 +21,7 @@ final class DependencyContainer {
     let dataSourcePrefs: DataSourcePreferences
     let appearancePrefs: AppearancePreferences
     let etfMonitor: ETFMonitor
+    let etfBasketHistory: ETFBasketHistoryService
     let mcpService: TickBarMCPService
 
     init() throws {
@@ -64,7 +65,12 @@ final class DependencyContainer {
         self.provider = orchestrator
         self.symbolSearch = SymbolSearch()
         self.clock = MarketClock(settingsRepo: settingsRepo)
-        self.etfMonitor = ETFMonitor(clock: clock)
+        self.etfBasketHistory = ETFBasketHistoryService.make(settingsRepo: settingsRepo)
+        let historyArchiver = self.etfBasketHistory.archiver
+        self.etfMonitor = ETFMonitor(
+            worker: ETFWorker(historyArchiver: historyArchiver),
+            clock: clock
+        )
 
         self.refresher = QuoteRefresher(
             provider: orchestrator,
@@ -98,5 +104,6 @@ final class DependencyContainer {
         refresher.tickerInterval = TimeInterval(settingsRepo.quoteRefreshInterval)
         refresher.pauseWhenClosed = tickerPrefs.pauseWhenClosed
         refresher.start()
+        await etfBasketHistory.pullFromCloudIfNeeded()
     }
 }
