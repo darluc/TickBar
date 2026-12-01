@@ -74,4 +74,159 @@ final class HoldingsTests: XCTestCase {
         await second.refresh()
         XCTAssertEqual(calls, 2, "manual refresh must bypass the cache")
     }
+
+    func testPresentationAggregatesMultiDayBasketSummaryAndFractions() {
+        let basket = Array(ETFDescriptor.basket.prefix(4))
+        let snapshots: [ETFShareSnapshot] = [
+            // Day 1 (baseline)
+            ETFShareSnapshot(code: "510310", observedDay: "2026-11-27", shares: 100e8),
+            ETFShareSnapshot(code: "510300", observedDay: "2026-11-27", shares: 400e8),
+            ETFShareSnapshot(code: "159919", observedDay: "2026-11-27", shares: 200e8),
+            ETFShareSnapshot(code: "563360", observedDay: "2026-11-27", shares: 50e8),
+            // Day 2 (latest): +10, -25, +0.002 (flat), +0 (flat)
+            ETFShareSnapshot(code: "510310", observedDay: "2026-11-30", shares: 110e8),
+            ETFShareSnapshot(code: "510300", observedDay: "2026-11-30", shares: 375e8),
+            ETFShareSnapshot(code: "159919", observedDay: "2026-11-30", shares: 200.002e8),
+            ETFShareSnapshot(code: "563360", observedDay: "2026-11-30", shares: 50e8)
+        ]
+
+        let presentation = ETFHoldingsPresentation.build(snapshots: snapshots, basket: basket)
+        XCTAssertEqual(presentation.latestDay, "2026-11-30")
+        XCTAssertEqual(presentation.effectiveBaselineDay, "2026-11-27")
+        XCTAssertEqual(presentation.priorDays, ["2026-11-27"])
+        XCTAssertEqual(presentation.coveredCount, 4)
+        XCTAssertEqual(presentation.pairedCount, 4)
+        XCTAssertEqual(presentation.totalSharesYi, 735.002, accuracy: 0.001)
+        XCTAssertEqual(presentation.netDeltaYi ?? 0, -14.998, accuracy: 0.001)
+        XCTAssertEqual(presentation.netDeltaPercent ?? 0, (-14.998 / 750.0) * 100, accuracy: 0.001)
+        XCTAssertEqual(presentation.netDirection, .down)
+        XCTAssertEqual(presentation.increasedCount, 1)
+        XCTAssertEqual(presentation.decreasedCount, 1)
+        XCTAssertEqual(presentation.unchangedCount, 2)
+        XCTAssertTrue(presentation.hasAnyMeaningfulDelta)
+
+        // Default sort is deltaMagnitude: 510300 (-25) first, 510310 (+10) second, then flats by shares desc
+        XCTAssertEqual(presentation.rows.map(\.code), ["510300", "510310", "159919", "563360"])
+        XCTAssertEqual(presentation.rows[0].deltaFraction, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(presentation.rows[1].deltaFraction, 10.0 / 25.0, accuracy: 0.0001)
+        XCTAssertEqual(presentation.rows[2].deltaFraction, 0.0, accuracy: 0.0001)
+        XCTAssertEqual(presentation.rows[2].direction, .flat)
+    }
+
+    func testPresentationSortModes() {
+        let basket = Array(ETFDescriptor.basket.prefix(4))
+        let snapshots: [ETFShareSnapshot] = [
+            ETFShareSnapshot(code: "510310", observedDay: "2026-11-27", shares: 100e8),
+            ETFShareSnapshot(code: "510300", observedDay: "2026-11-27", shares: 400e8),
+            ETFShareSnapshot(code: "159919", observedDay: "2026-11-27", shares: 200e8),
+            ETFShareSnapshot(code: "563360", observedDay: "2026-11-27", shares: 50e8),
+            ETFShareSnapshot(code: "510310", observedDay: "2026-11-30", shares: 112e8), // +12
+            ETFShareSnapshot(code: "510300", observedDay: "2026-11-30", shares: 375e8), // -25
+            ETFShareSnapshot(code: "159919", observedDay: "2026-11-30", shares: 200e8)  // 0; 563360 missing on latest
+        ]
+
+        let byInflow = ETFHoldingsPresentation.build(snapshots: snapshots, basket: basket, sort: .netInflow)
+        XCTAssertEqual(byInflow.rows.map(\.code), ["510310", "159919", "510300", "563360"])
+
+        let byShares = ETFHoldingsPresentation.build(snapshots: snapshots, basket: basket, sort: .totalShares)
+        XCTAssertEqual(byShares.rows.map(\.code), ["510300", "159919", "510310", "563360"])
+    }
+
+    func testPresentationThresholdBoundaryPreventsFalseDirection() {
+        XCTAssertEqual(ETFHoldingsPresentation.classify(nil), .unavailable)
+        XCTAssertEqual(ETFHoldingsPresentation.classify(0.0049), .flat)
+        XCTAssertEqual(ETFHoldingsPresentation.classify(-0.0049), .flat)
+        XCTAssertEqual(ETFHoldingsPresentation.classify(0.005), .up)
+        XCTAssertEqual(ETFHoldingsPresentation.classify(-0.005), .down)
+    }
+
+    func testPresentationExplicitBaselineDayAndPartialCoverage() {
+        let basket = Array(ETFDescriptor.basket.prefix(3))
+        let snapshots: [ETFShareSnapshot] = [
+            // Day 1 (Friday)
+            ETFShareSnapshot(code: "510310", observedDay: "2026-11-27", shares: 100e8),
+            ETFShareSnapshot(code: "510300", observedDay: "2026-11-27", shares: 400e8),
+            ETFShareSnapshot(code: "159919", observedDay: "2026-11-27", shares: 200e8),
+            // Day 2 (Saturday - identical shares to Friday)
+            ETFShareSnapshot(code: "510310", observedDay: "2026-11-28", shares: 108e8),
+            ETFShareSnapshot(code: "510300", observedDay: "2026-11-28", shares: 400e8),
+            // 159919 missing on 2026-11-28
+            // Day 3 (Monday)
+            ETFShareSnapshot(code: "510310", observedDay: "2026-11-30", shares: 108e8),
+            ETFShareSnapshot(code: "510300", observedDay: "2026-11-30", shares: 420e8)
+            // 159919 missing on 2026-11-30
+        ]
+
+        // Default compares 2026-11-30 vs 2026-11-28: 510310 flat, 510300 +20, 159919 excluded from pairedCount
+        let auto = ETFHoldingsPresentation.build(snapshots: snapshots, basket: basket)
+        XCTAssertEqual(auto.effectiveBaselineDay, "2026-11-28")
+        XCTAssertEqual(auto.coveredCount, 2)
+        XCTAssertEqual(auto.pairedCount, 2)
+        XCTAssertEqual(auto.netDeltaYi ?? 0, 20.0, accuracy: 0.001)
+        let row159919 = auto.rows.first { $0.code == "159919" }
+        XCTAssertEqual(row159919?.latestDay, "2026-11-27")
+        XCTAssertTrue(row159919?.usesCustomDayPair == true)
+
+        // Explicit baseline 2026-11-27 shows +8 for 510310 and +20 for 510300; 159919 has no 2026-11-30 snapshot
+        let explicit = ETFHoldingsPresentation.build(snapshots: snapshots, basket: basket, selectedBaselineDay: "2026-11-27")
+        XCTAssertEqual(explicit.effectiveBaselineDay, "2026-11-27")
+        XCTAssertEqual(explicit.netDeltaYi ?? 0, 28.0, accuracy: 0.001)
+        XCTAssertEqual(explicit.rows.first { $0.code == "510310" }?.deltaYi ?? 0, 8.0, accuracy: 0.001)
+        XCTAssertNil(explicit.rows.first { $0.code == "159919" }?.sharesYi)
+    }
+
+    func testPresentationFirstDaySingleSnapshotSortsByTotalShares() {
+        let snapshots: [ETFShareSnapshot] = [
+            ETFShareSnapshot(code: "510310", observedDay: "2026-11-30", shares: 120e8),
+            ETFShareSnapshot(code: "510300", observedDay: "2026-11-30", shares: 450e8)
+        ]
+
+        let presentation = ETFHoldingsPresentation.build(snapshots: snapshots)
+        XCTAssertEqual(presentation.rows.count, ETFDescriptor.basket.count)
+        XCTAssertNil(presentation.netDeltaYi)
+        XCTAssertEqual(presentation.netDirection, .unavailable)
+        XCTAssertFalse(presentation.hasAnyMeaningfulDelta)
+        XCTAssertEqual(presentation.rows[0].code, "510300")
+        XCTAssertEqual(presentation.rows[1].code, "510310")
+        XCTAssertEqual(presentation.rows[0].sharesFraction, 1.0, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testHoldingsMonitorAccumulatesDaysPersistsAndFlagsPartialErrors() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cacheURL = directory.appendingPathComponent("disclosed-holdings.json")
+
+        let day1 = Date(timeIntervalSince1970: 1_796_000_000) // 2026-11-30 in UTC/CST
+        let day2 = day1.addingTimeInterval(86_400)
+        var currentNow = day1
+
+        let monitor1 = HoldingsMonitor(cacheURL: cacheURL, now: { currentNow }) { day in
+            [ETFShareSnapshot(code: "510300", observedDay: day, shares: 400e8)]
+        }
+        await monitor1.load()
+        XCTAssertEqual(monitor1.snapshots.count, 1)
+        XCTAssertTrue(monitor1.etfError, "fewer than 20 basket ETFs should mark etfError")
+
+        // Same day reload should hit fresh cache without calling fetch again
+        var reloadedCalls = 0
+        let monitor1Reload = HoldingsMonitor(cacheURL: cacheURL, now: { currentNow }) { day in
+            reloadedCalls += 1
+            return [ETFShareSnapshot(code: "510300", observedDay: day, shares: 405e8)]
+        }
+        await monitor1Reload.load()
+        XCTAssertEqual(reloadedCalls, 0)
+        XCTAssertEqual(monitor1Reload.snapshots.count, 1)
+
+        // Next day loads fresh snapshots alongside cached day1 and updates full basket without error
+        currentNow = day2
+        let monitor2 = HoldingsMonitor(cacheURL: cacheURL, now: { currentNow }) { day in
+            ETFDescriptor.basket.map { ETFShareSnapshot(code: $0.code, observedDay: day, shares: 410e8) }
+        }
+        await monitor2.load()
+        XCTAssertFalse(monitor2.etfError)
+        XCTAssertEqual(Set(monitor2.snapshots.map(\.observedDay)).count, 2)
+        XCTAssertEqual(monitor2.snapshots.filter { $0.code == "510300" }.count, 2)
+    }
 }

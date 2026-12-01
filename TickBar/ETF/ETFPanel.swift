@@ -5,6 +5,7 @@ struct ETFPanel: View, Equatable {
     @Environment(\.container) private var container
     @EnvironmentObject var prefs: TickerPreferences
     @State private var showHoldings = false
+    @StateObject private var holdingsMonitor = HoldingsMonitor()
     @State private var historyDays: [String] = []
     @State private var viewingHistoryDay = ""
     @State private var historicalDisplay = ETFDisplay()
@@ -22,7 +23,7 @@ struct ETFPanel: View, Equatable {
             }
             .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12)
             if showHoldings {
-                HoldingsPanel()
+                HoldingsPanel(model: holdingsMonitor)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
