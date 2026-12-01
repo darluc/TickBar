@@ -108,6 +108,7 @@ private struct ETFHeader: View {
 struct ETFContent: View {
     let display: ETFDisplay
     let scheme: TickerColorScheme
+    @State private var showMethodNote = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -262,11 +263,33 @@ struct ETFContent: View {
                     volumeBandTile(band: band, yuan: bands.amounts[band.rawValue])
                 }
             }
-            Text(L("volume.method")).font(.system(size: 8)).foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
+            methodNote
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(10)
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+    }
+
+    private var methodNote: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { showMethodNote.toggle() }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: showMethodNote ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 7, weight: .semibold))
+                    Text(L("etf.volume.methodToggle"))
+                        .font(.system(size: 9))
+                }
+                .foregroundStyle(.tertiary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showMethodNote {
+                Text(L("volume.method"))
+                    .font(.system(size: 8)).foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private func volumeBandTile(band: StockVolumeBand, yuan: Double) -> some View {

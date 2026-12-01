@@ -7723,6 +7723,22 @@
           }
         }
       }
+    },
+    "etf.volume.methodToggle": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分档说明"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How bands are measured"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
