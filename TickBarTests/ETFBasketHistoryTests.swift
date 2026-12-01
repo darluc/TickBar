@@ -7,8 +7,8 @@ final class ETFBasketHistoryTests: XCTestCase {
         var minuteSeries = ETFMinuteSeries(day: "2026-11-06", amount: [Double?](repeating: nil, count: ETFTime.slotCount),
                                            close: [Double?](repeating: nil, count: ETFTime.slotCount))
         minuteSeries.amount[0] = 1_150_000
-        let minutes = Dictionary(uniqueKeysWithValues: ETFDescriptor.basket.map {
-            ($0, $0.code == code ? minuteSeries : ETFMinuteSeries(day: "2026-11-06",
+        let minutes = Dictionary(uniqueKeysWithValues: ETFDescriptor.basket.map { etf in
+            (etf.code, etf.code == code ? minuteSeries : ETFMinuteSeries(day: "2026-11-06",
                 amount: [Double?](repeating: nil, count: ETFTime.slotCount),
                 close: [Double?](repeating: nil, count: ETFTime.slotCount)))
         })
