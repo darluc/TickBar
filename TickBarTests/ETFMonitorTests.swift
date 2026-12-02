@@ -361,12 +361,17 @@ final class ETFMonitorSchedulingTests: XCTestCase {
     private final class FakeWorker: ETFRefreshing, @unchecked Sendable {
         private let lock = NSLock()
         private var count = 0
+        private var recordedFullDetails: [Bool] = []
         var outcome = ETFOutcome()
         var preparedBaseline: ETFBaseline?
         func prepareBaseline(for day: String) async -> ETFBaseline? { preparedBaseline }
         var calls: Int { lock.lock(); defer { lock.unlock() }; return count }
+        var fullDetailsFlags: [Bool] { lock.lock(); defer { lock.unlock() }; return recordedFullDetails }
         func refresh() async -> ETFOutcome {
-            lock.lock(); count += 1; lock.unlock()
+            await refresh(fullDetails: false)
+        }
+        func refresh(fullDetails: Bool) async -> ETFOutcome {
+            lock.lock(); count += 1; recordedFullDetails.append(fullDetails); lock.unlock()
             return outcome
         }
     }
@@ -431,7 +436,11 @@ final class ETFMonitorSchedulingTests: XCTestCase {
     }
     override func tearDown() {
         // A polling loop retains its monitor; stop them so none keeps ticking through the rest of the suite.
-        for monitor in monitors { monitor.setVisible(.popover, false); monitor.setVisible(.pinned, false) }
+        for monitor in monitors {
+            monitor.setVisible(.popover, false)
+            monitor.setVisible(.pinned, false)
+            monitor.stopBackgroundPolling()
+        }
         monitors = []
         UserDefaults.standard.set(defaultsBackup, forKey: "etfPanelSelected")
     }
@@ -666,5 +675,103 @@ final class ETFMonitorSchedulingTests: XCTestCase {
         await offline.refresh()
         XCTAssertTrue(offline.status.warning)
         XCTAssertNil(offline.status.updated, "an offline attempt is not a successful update")
+    }
+
+    func testDefaultBackgroundIntervalIsThirtyMinutes() {
+        let worker = FakeWorker()
+        let monitor = ETFMonitor(worker: worker)
+        monitors.append(monitor)
+        XCTAssertEqual(ETFMonitor.defaultBackgroundInterval, 1800)
+        XCTAssertEqual(monitor.backgroundPollDelay, 1800)
+    }
+
+    func testBackgroundPollingRunsOnlyDuringAShareOpenSession() async {
+        let worker = FakeWorker()
+        var status: MarketStatus = .closed
+        let monitor = ETFMonitor(worker: worker, interval: 0.05, backgroundInterval: 0.05, marketStatus: { status })
+        monitors.append(monitor)
+
+        monitor.startBackgroundPolling()
+        XCTAssertTrue(monitor.isBackgroundPolling)
+        XCTAssertFalse(monitor.isPolling)
+
+        await settle(0.15)
+        XCTAssertEqual(worker.calls, 0, "closed market must not trigger background fetches")
+
+        status = .lunchBreak
+        await settle(0.15)
+        XCTAssertEqual(worker.calls, 0, "lunch break must not trigger background fetches")
+
+        status = .open
+        await settle(0.35)
+        let openCalls = worker.calls
+        XCTAssertGreaterThanOrEqual(openCalls, 2, "open market should fetch immediately and repeat at backgroundInterval")
+
+        status = .lunchBreak
+        await settle(0.10)
+        let afterCloseCalls = worker.calls
+        await settle(0.20)
+        XCTAssertEqual(worker.calls, afterCloseCalls, "leaving open hours must stop background fetches")
+    }
+
+    func testBackgroundPollingDefersAfterRecentForegroundRefresh() async {
+        let worker = FakeWorker()
+        var currentNow = Date(timeIntervalSince1970: 1_796_000_000)
+        let monitor = ETFMonitor(
+            worker: worker,
+            interval: 60,
+            backgroundInterval: 0.25,
+            now: { currentNow },
+            marketStatus: { .open }
+        )
+        monitor.selectedPage = true
+        monitors.append(monitor)
+
+        monitor.setVisible(.popover, true)
+        await settle(0.08)
+        XCTAssertEqual(worker.calls, 1)
+
+        monitor.setVisible(.popover, false)
+        monitor.startBackgroundPolling()
+        await settle(0.10)
+        XCTAssertEqual(worker.calls, 1, "closing after a fresh foreground refresh should wait the full backgroundInterval")
+
+        currentNow = currentNow.addingTimeInterval(0.30)
+        await settle(0.22)
+        XCTAssertGreaterThanOrEqual(worker.calls, 2, "once backgroundInterval elapses, background polling should fetch")
+    }
+
+    func testBackgroundPollingRespectsPauseAndOffline() async {
+        let worker = FakeWorker()
+        let monitor = ETFMonitor(worker: worker, interval: 0.05, backgroundInterval: 0.05, marketStatus: { .open })
+        monitors.append(monitor)
+
+        monitor.togglePause()
+        monitor.startBackgroundPolling()
+        await settle(0.15)
+        XCTAssertEqual(worker.calls, 0, "paused monitor must not run background fetches")
+
+        monitor.setOffline(true)
+        monitor.togglePause()
+        await settle(0.15)
+        XCTAssertEqual(worker.calls, 0, "offline monitor must not run background fetches")
+
+        monitor.setOffline(false)
+        await settle(0.15)
+        XCTAssertGreaterThanOrEqual(worker.calls, 1, "going back online during open hours should resume background fetches")
+    }
+
+    func testBackgroundRefreshRequestsFullBasketDetails() async {
+        let worker = FakeWorker()
+        let monitor = ETFMonitor(worker: worker, interval: 60, backgroundInterval: 0.06, marketStatus: { .open })
+        monitors.append(monitor)
+
+        await monitor.refresh()
+        XCTAssertEqual(worker.fullDetailsFlags, [false], "manual refresh keeps incremental detail batching")
+
+        monitor.startBackgroundPolling()
+        await settle(0.18)
+        XCTAssertGreaterThanOrEqual(worker.fullDetailsFlags.count, 2)
+        XCTAssertTrue(worker.fullDetailsFlags.dropFirst().allSatisfy { $0 }, "background refresh requests full 20-ETF details")
     }
 }

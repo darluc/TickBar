@@ -296,6 +296,10 @@ actor ETFWorker: ETFRefreshing {
     }
 
     func refresh() async -> ETFOutcome {
+        await refresh(fullDetails: false)
+    }
+
+    func refresh(fullDetails: Bool) async -> ETFOutcome {
         var outcome = ETFOutcome()
         let service = service
         let fallback = fallback
@@ -408,19 +412,22 @@ actor ETFWorker: ETFRefreshing {
                 detailRefreshSlot = [:]
                 tradesDay = displayDay
             }
-            let initialPass = ETFDescriptor.basket.contains { detailRows[$0.code] == nil }
             let candidates = ETFDescriptor.basket.filter { etf in
                 guard let series = nextMinutes[etf.code], series.day == displayDay, series.lastSlot >= 0 else { return false }
                 if detailRows[etf.code] == nil { return true }
                 return series.lastSlot > (detailRefreshSlot[etf.code] ?? -1)
             }
+            let neverLoaded = candidates.filter { detailRows[$0.code] == nil }
+            let behind = candidates
+                .filter { detailRows[$0.code] != nil }
+                .sorted { (detailRefreshSlot[$0.code] ?? -1) < (detailRefreshSlot[$1.code] ?? -1) }
             let toFetch: [ETFDescriptor]
-            if initialPass {
-                toFetch = Array(candidates.prefix(10))
+            if fullDetails {
+                toFetch = neverLoaded + behind
+            } else if !neverLoaded.isEmpty {
+                toFetch = Array((neverLoaded + behind).prefix(10))
             } else {
-                let behind = candidates.filter { detailRows[$0.code] != nil }
-                let neverLoaded = candidates.filter { detailRows[$0.code] == nil }
-                toFetch = neverLoaded + Array(behind.prefix(Self.incrementalDetailBatch))
+                toFetch = Array(behind.prefix(Self.incrementalDetailBatch))
             }
             if !toFetch.isEmpty {
                 let detailSnapshot = detailRows
@@ -585,10 +592,12 @@ struct ETFOutcome: Sendable {
 
 protocol ETFRefreshing: Sendable {
     func refresh() async -> ETFOutcome
+    func refresh(fullDetails: Bool) async -> ETFOutcome
     func prepareBaseline(for day: String) async -> ETFBaseline?
 }
 
 extension ETFRefreshing {
+    func refresh(fullDetails: Bool) async -> ETFOutcome { await refresh() }
     func prepareBaseline(for day: String) async -> ETFBaseline? { nil }
 }
 

@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // 网络状态 → 刷新泵
             container.networkMonitor.onChange = { [weak container] offline in
                 container?.refresher.setOffline(offline)
+                container?.etfMonitor.setOffline(offline)
             }
             container.networkMonitor.start()
 
@@ -134,6 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        container?.etfMonitor.stopBackgroundPolling()
         container?.mcpService.stop()
     }
 }

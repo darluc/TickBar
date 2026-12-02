@@ -104,6 +104,7 @@ final class DependencyContainer {
         refresher.tickerInterval = TimeInterval(settingsRepo.quoteRefreshInterval)
         refresher.pauseWhenClosed = tickerPrefs.pauseWhenClosed
         refresher.start()
+        etfMonitor.startBackgroundPolling()
         await etfBasketHistory.pullFromCloudIfNeeded()
     }
 }
