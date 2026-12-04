@@ -30,6 +30,7 @@ struct AboutPane: View {
             .disabled(updater.isChecking)
             .padding(.top, 6)
             HStack(spacing: 16) {
+                Link("Website", destination: URL(string: "https://stock.zvz.im/")!)
                 Link("GitHub", destination: URL(string: "https://github.com/darluc/TickBar")!)
                 Link(L("about.reportIssue", comment: ""), destination: URL(string: "https://github.com/darluc/TickBar/issues")!)
             }
