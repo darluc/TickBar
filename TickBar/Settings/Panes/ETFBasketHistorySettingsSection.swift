@@ -1,11 +1,17 @@
 import SwiftUI
 
 struct ETFBasketHistorySettingsSection: View {
+    private enum CloudBlockedReason {
+        case none
+        case notSignedIn
+        case missingEntitlement
+    }
+
     let container: DependencyContainer
     @State private var enabled = false
     @State private var cloudSync = false
     @State private var retention = 90
-    @State private var iCloudBlocked = false
+    @State private var cloudBlockedReason: CloudBlockedReason = .none
 
     var body: some View {
         Section(header: Text(L("settings.etfBasketHistory.section")).font(.headline)) {
@@ -24,7 +30,7 @@ struct ETFBasketHistorySettingsSection: View {
 
             if enabled {
                 Toggle(L("settings.etfBasketHistory.cloud"), isOn: $cloudSync)
-                    .disabled(iCloudBlocked)
+                    .disabled(cloudBlockedReason != .none)
                     .onChange(of: cloudSync) { on in
                         do { try container.etfBasketHistory.setCloudSync(on) }
                         catch { cloudSync = container.settingsRepo.etfBasketHistoryCloudSyncEnabled }
@@ -49,13 +55,17 @@ struct ETFBasketHistorySettingsSection: View {
 
                 if cloudSync {
                     Button(L("settings.etfBasketHistory.clearCloud")) {
-                        try? container.etfBasketHistory.clearCloudHistory()
+                        Task { try? await container.etfBasketHistory.clearCloudHistory() }
                     }
                 }
             }
 
-            if iCloudBlocked && enabled {
+            if enabled && cloudBlockedReason == .notSignedIn {
                 Text(L("icloud.watchlist.error.unavailable"))
+                    .font(.caption)
+                    .foregroundColor(.orange)
+            } else if enabled && cloudBlockedReason == .missingEntitlement {
+                Text(L("icloud.watchlist.error.missingEntitlement"))
                     .font(.caption)
                     .foregroundColor(.orange)
             }
@@ -64,7 +74,17 @@ struct ETFBasketHistorySettingsSection: View {
             enabled = container.settingsRepo.etfBasketHistoryEnabled
             cloudSync = container.settingsRepo.etfBasketHistoryCloudSyncEnabled
             retention = container.settingsRepo.etfBasketHistoryRetentionDays
-            iCloudBlocked = FileManager.default.ubiquityIdentityToken == nil
+            refreshCloudBlockedReason()
+        }
+    }
+
+    private func refreshCloudBlockedReason() {
+        if !WatchlistCloudSyncService.hasUbiquityKeyValueStoreEntitlement {
+            cloudBlockedReason = .missingEntitlement
+        } else if FileManager.default.ubiquityIdentityToken == nil {
+            cloudBlockedReason = .notSignedIn
+        } else {
+            cloudBlockedReason = .none
         }
     }
 }

@@ -39,6 +39,9 @@ struct ETFPanel: View, Equatable {
         .onChange(of: board.display.day) { _ in
             if viewingHistoryDay.isEmpty { refreshHistoryDays() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .tickbarETFBasketHistoryDidChange)) { _ in
+            refreshHistoryDays(syncCloud: false)
+        }
     }
 
     private var activeDisplay: ETFDisplay {
@@ -67,7 +70,7 @@ struct ETFPanel: View, Equatable {
         }
     }
 
-    private func refreshHistoryDays() {
+    private func refreshHistoryDays(syncCloud: Bool = true) {
         guard let container, container.etfBasketHistory.preferences.isEnabled else {
             historyDays = []
             viewingHistoryDay = ""
@@ -77,6 +80,9 @@ struct ETFPanel: View, Equatable {
             let days = await container.etfBasketHistory.availableDays()
             await MainActor.run {
                 historyDays = days.filter { $0 != board.display.day }
+            }
+            if syncCloud && container.etfBasketHistory.preferences.cloudSyncEnabled {
+                await container.etfBasketHistory.syncWithCloudIfNeeded()
             }
         }
     }

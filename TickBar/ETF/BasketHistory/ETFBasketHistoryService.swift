@@ -1,10 +1,15 @@
 import Foundation
 
+extension Notification.Name {
+    static let tickbarETFBasketHistoryDidChange = Notification.Name("tickbar.etfBasketHistoryDidChange")
+}
+
 @MainActor
 final class ETFBasketHistoryService {
     let archiver: ETFBasketHistoryArchiver
     let cloudSync: ETFBasketHistoryCloudSync
     private let settingsRepo: SettingsRepository
+    private var externalObserver: NSObjectProtocol?
 
     init(settingsRepo: SettingsRepository,
          archiver: ETFBasketHistoryArchiver,
@@ -12,6 +17,12 @@ final class ETFBasketHistoryService {
         self.settingsRepo = settingsRepo
         self.archiver = archiver
         self.cloudSync = cloudSync
+    }
+
+    deinit {
+        if let externalObserver {
+            NotificationCenter.default.removeObserver(externalObserver)
+        }
     }
 
     static func make(settingsRepo: SettingsRepository) -> ETFBasketHistoryService {
@@ -34,9 +45,32 @@ final class ETFBasketHistoryService {
         await archiver.loadHistoricalDisplay(day: day)
     }
 
-    func pullFromCloudIfNeeded() async {
+    func startCloudObservation() {
+        stopCloudObservation()
+        externalObserver = NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.syncWithCloudIfNeeded()
+            }
+        }
+    }
+
+    func stopCloudObservation() {
+        if let externalObserver {
+            NotificationCenter.default.removeObserver(externalObserver)
+            self.externalObserver = nil
+        }
+    }
+
+    func syncWithCloudIfNeeded() async {
         guard preferences.cloudSyncEnabled else { return }
-        await cloudSync.pullMissingDays()
+        let changed = await cloudSync.syncNow()
+        if changed {
+            NotificationCenter.default.post(name: .tickbarETFBasketHistoryDidChange, object: nil)
+        }
     }
 
     func setEnabled(_ on: Bool) throws {
@@ -53,7 +87,7 @@ final class ETFBasketHistoryService {
         }
         try settingsRepo.setEtfBasketHistoryCloudSyncEnabled(on)
         if on {
-            Task { await pullFromCloudIfNeeded() }
+            Task { await syncWithCloudIfNeeded() }
         }
     }
 
@@ -65,7 +99,7 @@ final class ETFBasketHistoryService {
         try await archiver.deleteAllLocal()
     }
 
-    func clearCloudHistory() throws {
-        try cloudSync.deleteCloudArchive()
+    func clearCloudHistory() async throws {
+        try await cloudSync.clearCloudArchive()
     }
 }

@@ -7905,13 +7905,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认关闭。仅上传已收盘 finalize 的日文件。"
+            "value": "默认关闭。通过 iCloud 键值存储双向同步已收盘的日数据（云端最多保留最近 90 个交易日）。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Off by default. Uploads finalized daily files only."
+            "value": "Off by default. Syncs finalized daily sessions both ways via iCloud Key-Value Store (up to 90 recent sessions in iCloud)."
           }
         }
       }

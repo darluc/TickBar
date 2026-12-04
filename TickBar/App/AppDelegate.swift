@@ -136,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         container?.etfMonitor.stopBackgroundPolling()
+        container?.etfBasketHistory.stopCloudObservation()
         container?.mcpService.stop()
     }
 }

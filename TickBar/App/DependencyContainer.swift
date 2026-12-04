@@ -105,6 +105,7 @@ final class DependencyContainer {
         refresher.pauseWhenClosed = tickerPrefs.pauseWhenClosed
         refresher.start()
         etfMonitor.startBackgroundPolling()
-        await etfBasketHistory.pullFromCloudIfNeeded()
+        etfBasketHistory.startCloudObservation()
+        await etfBasketHistory.syncWithCloudIfNeeded()
     }
 }

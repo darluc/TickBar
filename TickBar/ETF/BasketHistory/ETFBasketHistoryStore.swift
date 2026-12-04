@@ -3,6 +3,12 @@ import Foundation
 /// Local basket history files + index.
 actor ETFBasketHistoryStore {
     private let fm = FileManager.default
+    private let baseDirectory: URL?
+
+    init(baseDirectory: URL? = nil) {
+        self.baseDirectory = baseDirectory
+    }
+
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
@@ -16,9 +22,9 @@ actor ETFBasketHistoryStore {
     }()
 
     func ensureDirectories() throws {
-        let root = try ETFBasketHistoryPaths.localRoot()
+        let root = try resolvedLocalRoot()
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
-        let base = try ETFBasketHistoryPaths.localBase()
+        let base = try resolvedLocalBase()
         try fm.createDirectory(at: base, withIntermediateDirectories: true)
     }
 
@@ -58,6 +64,24 @@ actor ETFBasketHistoryStore {
         return entry
     }
 
+    func importCompressedDay(sessionDay: String, blob: Data, archive: ETFBasketSessionArchive, syncedAt: Date) throws {
+        try ensureDirectories()
+        let fileName = ETFBasketHistoryPaths.dayFileName(sessionDay)
+        let url = try dayURL(fileName)
+        try blob.write(to: url, options: .atomic)
+        let entry = ETFBasketHistoryIndexEntry(
+            sessionDay: sessionDay,
+            fileName: fileName,
+            byteCount: blob.count,
+            coverageRatio: archive.coverageRatio,
+            finalizedAt: archive.finalizedAt,
+            cloudSyncedAt: syncedAt
+        )
+        var index = try loadIndex()
+        index.upsert(entry)
+        try saveIndex(index)
+    }
+
     func load(day: String) throws -> ETFBasketSessionArchive {
         let index = try loadIndex()
         guard let row = index.days.first(where: { $0.sessionDay == day }) else {
@@ -66,6 +90,11 @@ actor ETFBasketHistoryStore {
         let url = try dayURL(row.fileName)
         let data = try Data(contentsOf: url)
         return try ETFBasketHistoryCompression.decompress(data)
+    }
+
+    func dayBlob(for entry: ETFBasketHistoryIndexEntry) throws -> Data {
+        let url = try dayURL(entry.fileName)
+        return try Data(contentsOf: url)
     }
 
     func listedDays() throws -> [String] {
@@ -89,7 +118,7 @@ actor ETFBasketHistoryStore {
     }
 
     func deleteAllLocal() throws {
-        let root = try ETFBasketHistoryPaths.localBase()
+        let root = try resolvedLocalBase()
         if fm.fileExists(atPath: root.path) {
             try fm.removeItem(at: root)
         }
@@ -116,11 +145,36 @@ actor ETFBasketHistoryStore {
         try saveIndex(index)
     }
 
+    func clearCloudSyncedMarks() throws {
+        var index = try loadIndex()
+        guard index.days.contains(where: { $0.cloudSyncedAt != nil }) else { return }
+        index.days = index.days.map { old in
+            ETFBasketHistoryIndexEntry(
+                sessionDay: old.sessionDay,
+                fileName: old.fileName,
+                byteCount: old.byteCount,
+                coverageRatio: old.coverageRatio,
+                finalizedAt: old.finalizedAt,
+                cloudSyncedAt: nil
+            )
+        }
+        try saveIndex(index)
+    }
+
+    private func resolvedLocalBase() throws -> URL {
+        if let baseDirectory { return baseDirectory }
+        return try ETFBasketHistoryPaths.localBase()
+    }
+
+    private func resolvedLocalRoot() throws -> URL {
+        try resolvedLocalBase().appendingPathComponent("days", isDirectory: true)
+    }
+
     private func indexURL() throws -> URL {
-        try ETFBasketHistoryPaths.localBase().appendingPathComponent(ETFBasketHistoryIndex.fileName)
+        try resolvedLocalBase().appendingPathComponent(ETFBasketHistoryIndex.fileName)
     }
 
     private func dayURL(_ fileName: String) throws -> URL {
-        try ETFBasketHistoryPaths.localRoot().appendingPathComponent(fileName)
+        try resolvedLocalRoot().appendingPathComponent(fileName)
     }
 }
