@@ -4,9 +4,11 @@ import Foundation
 final class TickBarMCPTools {
     private weak var container: DependencyContainer?
     private let quoteBroker: MCPQuoteBroker
+    private let holdingsMonitor: HoldingsMonitor
 
-    init(quoteBroker: MCPQuoteBroker) {
+    init(quoteBroker: MCPQuoteBroker, holdingsMonitor: HoldingsMonitor? = nil) {
         self.quoteBroker = quoteBroker
+        self.holdingsMonitor = holdingsMonitor ?? HoldingsMonitor()
     }
 
     func bind(_ container: DependencyContainer) {
@@ -85,6 +87,53 @@ final class TickBarMCPTools {
             warning: false,
             lastSuccessfulRefresh: nil
         ))
+    }
+
+    func getEtfBasketAnalysis(arguments: [String: Any]) async throws -> String {
+        guard let container else { throw TickBarMCPError.internalFailure("TickBar is not ready") }
+
+        let requestedDay = (arguments["sessionDay"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sessionDay = (requestedDay?.isEmpty == false) ? requestedDay : nil
+
+        let rawDaysLimit = (arguments["daysLimit"] as? NSNumber)?.intValue ?? 14
+        let daysLimit = min(max(rawDaysLimit, 1), 30)
+
+        let alignment: ETFBasketMultiDayReport.ShareAlignment
+        if let rawAlign = arguments["shareAlignment"] as? String, !rawAlign.isEmpty {
+            guard let parsed = ETFBasketMultiDayReport.ShareAlignment(rawValue: rawAlign) else {
+                throw TickBarMCPError.invalidArgument("shareAlignment must be nextDay or sameDay")
+            }
+            alignment = parsed
+        } else {
+            alignment = .nextDay
+        }
+
+        let includeHeatmapCells = (arguments["includeHeatmapCells"] as? Bool) ?? false
+
+        await container.etfMonitor.prepareForMCPSnapshot()
+        let historyEnabled = container.etfBasketHistory.preferences.isEnabled
+        let archives = historyEnabled ? await container.etfBasketHistory.loadAllArchives() : []
+        let sessions = ETFBasketAnalysisSession.mergeSessions(
+            live: container.etfMonitor.board.display,
+            archives: archives
+        )
+
+        if let sessionDay, !sessions.contains(where: { $0.day == sessionDay }) {
+            throw TickBarMCPError.invalidArgument("no live or archived session for \(sessionDay)")
+        }
+
+        await holdingsMonitor.load()
+
+        let response = MCPEtfAnalysisBuilder.build(
+            sessions: sessions,
+            shareSnapshots: holdingsMonitor.snapshots,
+            historyEnabled: historyEnabled,
+            selectedDay: sessionDay,
+            daysLimit: daysLimit,
+            alignment: alignment,
+            includeHeatmapCells: includeHeatmapCells
+        )
+        return try Self.encode(response)
     }
 
     private static func encode<T: Encodable>(_ value: T) throws -> String {

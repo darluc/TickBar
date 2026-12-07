@@ -32,6 +32,9 @@ struct MCPEtfSnapshotResponse: Codable, Sendable {
     struct TradeSizeTier: Codable, Sendable {
         let turnoverYuan: Double
         let shareOfClassified: Double?
+        let activeBuyYuan: Double?
+        let activeSellYuan: Double?
+        let netBuyYuan: Double?
         let thresholdDescription: String
     }
 
@@ -39,6 +42,7 @@ struct MCPEtfSnapshotResponse: Codable, Sendable {
         let small: TradeSizeTier
         let medium: TradeSizeTier
         let large: TradeSizeTier
+        let hasDirectionalBreakdown: Bool
         let referenceTurnoverYuan: Double
         let coveredTurnoverYuan: Double
         let coverageRatio: Double
@@ -142,26 +146,32 @@ enum MCPEtfSnapshotBuilder {
             let medium = volume.amounts.count > 1 ? volume.amounts[1] : 0
             let large = volume.amounts.count > 0 ? volume.amounts[0] : 0
             let classifiedTotal = small + medium + large
+            let hasDirectional = volume.hasDirectionalData
             func share(_ yuan: Double) -> Double? {
                 guard classifiedTotal > 0 else { return nil }
                 return yuan / classifiedTotal
             }
+            func tier(index: Int, turnover: Double, threshold: String) -> MCPEtfSnapshotResponse.TradeSizeTier {
+                let buy = hasDirectional && volume.buyAmounts.count > index ? volume.buyAmounts[index] : nil
+                let sell = hasDirectional && volume.sellAmounts.count > index ? volume.sellAmounts[index] : nil
+                let net: Double? = {
+                    guard let buy, let sell else { return nil }
+                    return buy - sell
+                }()
+                return .init(
+                    turnoverYuan: turnover,
+                    shareOfClassified: share(turnover),
+                    activeBuyYuan: buy,
+                    activeSellYuan: sell,
+                    netBuyYuan: net,
+                    thresholdDescription: threshold
+                )
+            }
             bands = .init(
-                small: .init(
-                    turnoverYuan: small,
-                    shareOfClassified: share(small),
-                    thresholdDescription: "single public trade record < ¥100,000"
-                ),
-                medium: .init(
-                    turnoverYuan: medium,
-                    shareOfClassified: share(medium),
-                    thresholdDescription: "¥100,000 ≤ single record < ¥1,000,000"
-                ),
-                large: .init(
-                    turnoverYuan: large,
-                    shareOfClassified: share(large),
-                    thresholdDescription: "single public trade record ≥ ¥1,000,000"
-                ),
+                small: tier(index: 2, turnover: small, threshold: "single public trade record < ¥100,000"),
+                medium: tier(index: 1, turnover: medium, threshold: "¥100,000 ≤ single record < ¥1,000,000"),
+                large: tier(index: 0, turnover: large, threshold: "single public trade record ≥ ¥1,000,000"),
+                hasDirectionalBreakdown: hasDirectional,
                 referenceTurnoverYuan: volume.referenceTurnover,
                 coveredTurnoverYuan: volume.coveredTurnover,
                 coverageRatio: volume.coverage,

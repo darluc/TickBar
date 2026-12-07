@@ -6,22 +6,15 @@ struct ETFPanel: View, Equatable {
     @EnvironmentObject var prefs: TickerPreferences
     @State private var showHoldings = false
     @StateObject private var holdingsMonitor = HoldingsMonitor()
-    @State private var historyDays: [String] = []
-    @State private var viewingHistoryDay = ""
-    @State private var historicalDisplay = ETFDisplay()
 
     /// The parent re-renders on every status flip; the panel only cares about its own data.
     static func == (a: Self, b: Self) -> Bool { a.board === b.board }
 
     var body: some View {
-        let display = activeDisplay
         VStack(spacing: 0) {
-            ETFHeader(day: display.day, covered: display.quoteCount) {
+            ETFHeader(day: board.display.day, covered: board.display.quoteCount) {
                 guard let container else { return }
-                ETFBasketAnalysisWindowController.shared.show(
-                    container: container,
-                    initialDay: viewingHistoryDay.isEmpty ? nil : viewingHistoryDay
-                )
+                ETFBasketAnalysisWindowController.shared.show(container: container)
             }
             Picker("", selection: $showHoldings) {
                 Text(L("holdings.tab.market")).tag(false)
@@ -32,63 +25,8 @@ struct ETFPanel: View, Equatable {
                 HoldingsPanel(model: holdingsMonitor)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !historyDays.isEmpty {
-                            historyPicker
-                        }
-                        ETFContent(display: activeDisplay, scheme: prefs.colorScheme).padding(12)
-                    }
+                    ETFContent(display: board.display, scheme: prefs.colorScheme).padding(12)
                 }
-            }
-        }
-        .onAppear { refreshHistoryDays() }
-        .onChange(of: board.display.day) { _ in
-            if viewingHistoryDay.isEmpty { refreshHistoryDays() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .tickbarETFBasketHistoryDidChange)) { _ in
-            refreshHistoryDays(syncCloud: false)
-        }
-    }
-
-    private var activeDisplay: ETFDisplay {
-        viewingHistoryDay.isEmpty ? board.display : historicalDisplay
-    }
-
-    private var historyPicker: some View {
-        Picker(L("etf.history.session"), selection: $viewingHistoryDay) {
-            Text(L("etf.history.live")).tag("")
-            ForEach(historyDays.sorted(by: >), id: \.self) { day in
-                Text(day).tag(day)
-            }
-        }
-        .pickerStyle(.menu)
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .onChange(of: viewingHistoryDay) { day in
-            guard let container else { return }
-            if day.isEmpty {
-                historicalDisplay = ETFDisplay()
-                return
-            }
-            Task {
-                historicalDisplay = await container.etfBasketHistory.loadDisplay(day: day) ?? ETFDisplay()
-            }
-        }
-    }
-
-    private func refreshHistoryDays(syncCloud: Bool = true) {
-        guard let container, container.etfBasketHistory.preferences.isEnabled else {
-            historyDays = []
-            viewingHistoryDay = ""
-            return
-        }
-        Task {
-            let days = await container.etfBasketHistory.availableDays()
-            await MainActor.run {
-                historyDays = days.filter { $0 != board.display.day }
-            }
-            if syncCloud && container.etfBasketHistory.preferences.cloudSyncEnabled {
-                await container.etfBasketHistory.syncWithCloudIfNeeded()
             }
         }
     }

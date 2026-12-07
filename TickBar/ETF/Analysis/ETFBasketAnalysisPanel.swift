@@ -909,7 +909,7 @@ private struct HeatmapTabView: View {
                 .fixedSize()
             }
 
-            AnalysisMarginalHabitBar(report: report)
+            AnalysisMarginalHabitBar(report: report, metric: vm.heatmapMetric, scheme: scheme)
                 .frame(height: 36)
 
             AnalysisHeatmapCanvas(

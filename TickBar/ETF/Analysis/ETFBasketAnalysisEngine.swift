@@ -373,6 +373,10 @@ struct ETFBasketHeatmapReport: Equatable, Sendable {
     let rows: [Row]
     let marginalMeanLarge: [Double]
     let peakMarginalLarge: Double
+    let marginalMeanRatio: [Double?]
+    let peakMarginalRatio: Double
+    let marginalMeanNetBuy: [Double?]
+    let maxAbsMarginalNetBuy: Double
     let p95LargeYuan: Double
     let maxAbsNetBuyYuan: Double
 }
@@ -698,6 +702,10 @@ enum ETFBasketAnalysisEngine {
         var rows: [ETFBasketHeatmapReport.Row] = []
         var bucketSums = [Double](repeating: 0, count: bucketCount)
         var bucketCounts = [Int](repeating: 0, count: bucketCount)
+        var bucketRatioSums = [Double](repeating: 0, count: bucketCount)
+        var bucketRatioCounts = [Int](repeating: 0, count: bucketCount)
+        var bucketNetSums = [Double](repeating: 0, count: bucketCount)
+        var bucketNetCounts = [Int](repeating: 0, count: bucketCount)
         var positiveLargeCells: [Double] = []
         var maxAbsNet = 0.0
 
@@ -736,7 +744,15 @@ enum ETFBasketAnalysisEngine {
                     bucketSums[bucket] += large
                     bucketCounts[bucket] += 1
                     if large > 0 { positiveLargeCells.append(large) }
-                    if hasDir { maxAbsNet = max(maxAbsNet, abs(netBuy)) }
+                    if let ratio {
+                        bucketRatioSums[bucket] += ratio
+                        bucketRatioCounts[bucket] += 1
+                    }
+                    if hasDir {
+                        bucketNetSums[bucket] += netBuy
+                        bucketNetCounts[bucket] += 1
+                        maxAbsNet = max(maxAbsNet, abs(netBuy))
+                    }
                 }
 
                 cells.append(ETFBasketHeatmapReport.Cell(
@@ -759,6 +775,12 @@ enum ETFBasketAnalysisEngine {
         let marginalMeanLarge = (0..<bucketCount).map { idx in
             bucketCounts[idx] > 0 ? bucketSums[idx] / Double(bucketCounts[idx]) : 0
         }
+        let marginalMeanRatio: [Double?] = (0..<bucketCount).map { idx in
+            bucketRatioCounts[idx] > 0 ? bucketRatioSums[idx] / Double(bucketRatioCounts[idx]) : nil
+        }
+        let marginalMeanNetBuy: [Double?] = (0..<bucketCount).map { idx in
+            bucketNetCounts[idx] > 0 ? bucketNetSums[idx] / Double(bucketNetCounts[idx]) : nil
+        }
         let sortedLarge = positiveLargeCells.sorted()
         let p95: Double = {
             guard !sortedLarge.isEmpty else { return 1 }
@@ -770,6 +792,10 @@ enum ETFBasketAnalysisEngine {
             rows: rows,
             marginalMeanLarge: marginalMeanLarge,
             peakMarginalLarge: max(marginalMeanLarge.max() ?? 0, 1),
+            marginalMeanRatio: marginalMeanRatio,
+            peakMarginalRatio: max(marginalMeanRatio.compactMap { $0 }.max() ?? 0, 0.01),
+            marginalMeanNetBuy: marginalMeanNetBuy,
+            maxAbsMarginalNetBuy: max(marginalMeanNetBuy.compactMap { $0 }.map(abs).max() ?? 0, 1),
             p95LargeYuan: p95,
             maxAbsNetBuyYuan: max(maxAbsNet, 1)
         )

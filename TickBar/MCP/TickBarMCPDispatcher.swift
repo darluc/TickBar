@@ -28,7 +28,7 @@ struct TickBarMCPDispatcher {
                 ],
                 [
                     "name": "get_etf_snapshot",
-                    "description": "ETF basket snapshot: turnover totals, historical pace vs previous session and multi-day average, large/medium/small trade-size bands, and per-ETF ranking.",
+                    "description": "ETF basket snapshot: turnover totals, historical pace vs previous session and multi-day average, large/medium/small trade-size bands (with active buy/sell and net buy breakdown when directional data is available), and per-ETF ranking.",
                     "inputSchema": ["type": "object", "properties": [:]],
                 ],
                 [
@@ -38,12 +38,17 @@ struct TickBarMCPDispatcher {
                 ],
                 [
                     "name": "get_etf_basket_history_session",
-                    "description": "Load a finalized basket history session (minute bands, no live ranking). Requires sessionDay yyyy-MM-dd.",
+                    "description": "Load a finalized basket history session (minute bands and directional buy/sell when recorded, no live ranking). Requires sessionDay yyyy-MM-dd.",
                     "inputSchema": [
                         "type": "object",
                         "required": ["sessionDay"],
                         "properties": ["sessionDay": ["type": "string", "description": "Trading day in Asia/Shanghai"]],
                     ],
+                ],
+                [
+                    "name": "get_etf_basket_analysis",
+                    "description": "ETF basket behavioral analysis across live and archived sessions: single-day pulse clusters, 5-window intraday regime, multi-day flow regimes cross-validated against basket share deltas, and 48x5m intraday habit marginal profile.",
+                    "inputSchema": Self.analysisSchema,
                 ],
             ]
             return jsonResponse(id: id, result: ["tools": toolsList])
@@ -65,6 +70,9 @@ struct TickBarMCPDispatcher {
                 case "get_etf_basket_history_session":
                     let args = (params["arguments"] as? [String: Any]) ?? [:]
                     payload = try await tools.getEtfBasketHistorySession(arguments: args)
+                case "get_etf_basket_analysis":
+                    let args = (params["arguments"] as? [String: Any]) ?? [:]
+                    payload = try await tools.getEtfBasketAnalysis(arguments: args)
                 default:
                     return toolResult(id: id, text: "Unknown tool: \(name)", isError: true)
                 }
@@ -90,6 +98,16 @@ struct TickBarMCPDispatcher {
                 "items": ["type": "string"],
                 "description": "Up to 20 symbol codes for that market",
             ],
+        ],
+    ]
+
+    private static let analysisSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "sessionDay": ["type": "string", "description": "Optional yyyy-MM-dd session day for singleDay analysis; defaults to the latest available session"],
+            "daysLimit": ["type": "integer", "description": "Recent sessions to include in multiDay and intradayHabit5m (1-30, default 14)"],
+            "shareAlignment": ["type": "string", "description": "Share delta pairing mode: nextDay (default, T+1 share delta paired to T turnover) or sameDay"],
+            "includeHeatmapCells": ["type": "boolean", "description": "Include full per-day 48x5m heatmap matrix cells (default false)"],
         ],
     ]
 

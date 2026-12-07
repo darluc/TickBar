@@ -264,6 +264,64 @@ final class ETFBasketAnalysisTests: XCTestCase {
         XCTAssertEqual(drill[0].largeYuan, 30_000_000)
     }
 
+    func testHeatmapMarginalMetricsExcludeNilDirectionAndUnelapsedBuckets() {
+        func makeSession(day: String, throughSlot: Int, buy24: Double?, sell24: Double?, largeVal: Double, totalVal: Double) -> ETFBasketAnalysisSession {
+            let count = throughSlot + 1
+            var total = [Double?](repeating: totalVal, count: count)
+            var large = [Double?](repeating: largeVal, count: count)
+            let medium = [Double?](repeating: totalVal - largeVal, count: count)
+            let small = [Double?](repeating: 0, count: count)
+            var largeBuy = [Double?](repeating: nil, count: count)
+            var largeSell = [Double?](repeating: nil, count: count)
+            if let buy24, let sell24 {
+                for s in 121...min(125, throughSlot) {
+                    largeBuy[s] = buy24
+                    largeSell[s] = sell24
+                }
+            }
+            if count > 125 {
+                total[125] = totalVal
+                large[125] = largeVal
+            }
+            return ETFBasketAnalysisSession(
+                day: day,
+                isLive: false,
+                throughSlot: throughSlot,
+                dayTotal: total.compactMap { $0 }.reduce(0, +),
+                bandTotals: [large.compactMap { $0 }.reduce(0, +), medium.compactMap { $0 }.reduce(0, +), 0],
+                bandBuyTotals: nil,
+                bandSellTotals: nil,
+                coverageRatio: 1.0,
+                minuteTotal: total,
+                minuteLarge: large,
+                minuteMedium: medium,
+                minuteSmall: small,
+                minuteLargeBuy: largeBuy,
+                minuteLargeSell: largeSell,
+                minuteNetBuy: [Double?](repeating: nil, count: count),
+                indexClose: [Double?](repeating: nil, count: count)
+            )
+        }
+
+        // Legacy session without directional data (full day)
+        let legacy = makeSession(day: "2026-12-04", throughSlot: ETFTime.lastSlot, buy24: nil, sell24: nil, largeVal: 20_000_000, totalVal: 100_000_000)
+        // Directional session ending at slot 130 (bucket 24 covered; bucket 30 unelapsed for this session, though covered in legacy)
+        let dirFull = makeSession(day: "2026-12-07", throughSlot: ETFTime.lastSlot, buy24: 40_000_000, sell24: 10_000_000, largeVal: 60_000_000, totalVal: 100_000_000)
+
+        let report = ETFBasketAnalysisEngine.analyzeHeatmap(sessions: [dirFull, legacy])
+        // Bucket 24 ratio mean = (0.20 + 0.60) / 2 = 0.40
+        XCTAssertEqual(report.marginalMeanRatio[24] ?? -1, 0.40, accuracy: 0.0001)
+        XCTAssertGreaterThanOrEqual(report.peakMarginalRatio, 0.40)
+
+        // Bucket 24 directional mean must NOT be diluted by legacy session's nil direction:
+        // Only dirFull contributes: (40M - 10M) * 5 slots = 150M
+        XCTAssertEqual(report.marginalMeanNetBuy[24] ?? 0, 150_000_000, accuracy: 1)
+        XCTAssertEqual(report.maxAbsMarginalNetBuy, 150_000_000, accuracy: 1)
+
+        // Bucket 10 has no directional data in either session -> remains nil
+        XCTAssertNil(report.marginalMeanNetBuy[10])
+    }
+
     @MainActor
     func testAnalysisSurfaceKeepsETFMonitorPollingWhenPopoverCloses() async {
         final class StubWorker: ETFRefreshing, @unchecked Sendable {

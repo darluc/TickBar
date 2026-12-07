@@ -598,13 +598,14 @@ struct AnalysisSessionOverlayCanvas: View {
 
 struct AnalysisMarginalHabitBar: View {
     let report: ETFBasketHeatmapReport
+    let metric: ETFBasketHeatmapReport.Metric
+    let scheme: TickerColorScheme
 
     var body: some View {
         Canvas { context, size in
             let gutter: CGFloat = 62
             let plotW = max(size.width - gutter, 1)
             let cellW = plotW / CGFloat(ETFBasketAnalysisEngine.bucketCount)
-            let peak = max(report.peakMarginalLarge, 1)
 
             context.draw(
                 context.resolve(Text(L("etf.analysis.heatmap.marginal")).font(.system(size: 8.5)).foregroundColor(.secondary)),
@@ -612,16 +613,56 @@ struct AnalysisMarginalHabitBar: View {
                 anchor: .trailing
             )
 
-            for bucket in 0..<ETFBasketAnalysisEngine.bucketCount {
-                let frac = min(max(report.marginalMeanLarge[bucket] / peak, 0), 1)
-                let h = max(size.height * CGFloat(frac), frac > 0 ? 2 : 0)
-                let rect = CGRect(
-                    x: gutter + CGFloat(bucket) * cellW + 0.5,
-                    y: size.height - h,
-                    width: max(cellW - 1.5, 1),
-                    height: h
-                )
-                context.fill(Path(rect), with: .color(AnalysisChartPalette.large.opacity(0.25 + 0.7 * frac)))
+            switch metric {
+            case .largeAmount:
+                let peak = max(report.peakMarginalLarge, 1)
+                for bucket in 0..<ETFBasketAnalysisEngine.bucketCount {
+                    let frac = min(max(report.marginalMeanLarge[bucket] / peak, 0), 1)
+                    let h = max(size.height * CGFloat(frac), frac > 0 ? 2 : 0)
+                    let rect = CGRect(
+                        x: gutter + CGFloat(bucket) * cellW + 0.5,
+                        y: size.height - h,
+                        width: max(cellW - 1.5, 1),
+                        height: h
+                    )
+                    context.fill(Path(rect), with: .color(AnalysisChartPalette.large.opacity(0.25 + 0.7 * frac)))
+                }
+            case .largeRatio:
+                let peak = max(report.peakMarginalRatio, 0.01)
+                for bucket in 0..<ETFBasketAnalysisEngine.bucketCount {
+                    guard let ratio = report.marginalMeanRatio[bucket] else { continue }
+                    let frac = min(max(ratio / peak, 0), 1)
+                    let h = max(size.height * CGFloat(frac), frac > 0 ? 2 : 0)
+                    let rect = CGRect(
+                        x: gutter + CGFloat(bucket) * cellW + 0.5,
+                        y: size.height - h,
+                        width: max(cellW - 1.5, 1),
+                        height: h
+                    )
+                    context.fill(Path(rect), with: .color(SemanticColors.pulseBrandBlue.opacity(0.25 + 0.7 * frac)))
+                }
+            case .largeNetBuy:
+                let midY = size.height / 2
+                var zeroLine = Path()
+                zeroLine.move(to: CGPoint(x: gutter, y: midY))
+                zeroLine.addLine(to: CGPoint(x: size.width, y: midY))
+                context.stroke(zeroLine, with: .color(.secondary.opacity(0.25)), lineWidth: 0.7)
+
+                let maxAbs = max(report.maxAbsMarginalNetBuy, 1)
+                for bucket in 0..<ETFBasketAnalysisEngine.bucketCount {
+                    guard let net = report.marginalMeanNetBuy[bucket] else { continue }
+                    let frac = min(max(abs(net) / maxAbs, 0), 1)
+                    let halfH = max(midY * CGFloat(frac), frac > 0 ? 1.5 : 0)
+                    let y = net >= 0 ? (midY - halfH) : midY
+                    let color = net >= 0 ? SemanticColors.up(scheme: scheme) : SemanticColors.down(scheme: scheme)
+                    let rect = CGRect(
+                        x: gutter + CGFloat(bucket) * cellW + 0.5,
+                        y: y,
+                        width: max(cellW - 1.5, 1),
+                        height: halfH
+                    )
+                    context.fill(Path(rect), with: .color(color.opacity(0.28 + 0.67 * frac)))
+                }
             }
 
             let lunchX = gutter + CGFloat(24) * cellW
