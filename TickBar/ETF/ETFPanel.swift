@@ -16,7 +16,13 @@ struct ETFPanel: View, Equatable {
     var body: some View {
         let display = activeDisplay
         VStack(spacing: 0) {
-            ETFHeader(day: display.day, covered: display.quoteCount)
+            ETFHeader(day: display.day, covered: display.quoteCount) {
+                guard let container else { return }
+                ETFBasketAnalysisWindowController.shared.show(
+                    container: container,
+                    initialDay: viewingHistoryDay.isEmpty ? nil : viewingHistoryDay
+                )
+            }
             Picker("", selection: $showHoldings) {
                 Text(L("holdings.tab.market")).tag(false)
                 Text(L("holdings.tab.observe")).tag(true)
@@ -92,6 +98,7 @@ private struct ETFHeader: View {
     @EnvironmentObject var monitor: ETFMonitor
     let day: String
     let covered: Int
+    let onOpenAnalysis: () -> Void
 
     var body: some View {
         HStack {
@@ -103,11 +110,25 @@ private struct ETFHeader: View {
                 }
             }
             Spacer(minLength: 2)
-            Button(action: monitor.togglePause) {
-                Image(systemName: monitor.paused ? "play.fill" : "pause.fill")
+            HStack(spacing: 8) {
+                Button(action: onOpenAnalysis) {
+                    Image(systemName: "chart.xyaxis.line")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("etf.analysis.open"))
+
+                Button(action: monitor.togglePause) {
+                    Image(systemName: monitor.paused ? "play.fill" : "pause.fill")
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(monitor.paused ? L("etf.resume", comment: "恢复自动刷新") : L("etf.pause", comment: "暂停自动刷新"))
             }
-            .buttonStyle(.plain)
-            .help(monitor.paused ? L("etf.resume", comment: "恢复自动刷新") : L("etf.pause", comment: "暂停自动刷新"))
         }.padding(.horizontal, 12).padding(.vertical, 8)
     }
 }

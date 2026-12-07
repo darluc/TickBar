@@ -5,6 +5,9 @@ import Foundation
 struct ETFBasketVolumeClassification: Equatable, Sendable {
     /// Amounts in yuan: large / medium / small.
     var amounts: [Double] = [0, 0, 0]
+    /// Active buy (`side == 2`) and sell (`side == 1`) amounts in yuan: large / medium / small.
+    var buyAmounts: [Double] = [0, 0, 0]
+    var sellAmounts: [Double] = [0, 0, 0]
     /// Basket turnover covered by classified minutes (yuan).
     var coveredTurnover: Double = 0
     /// Total turnover in classified minutes from minute series (yuan).
@@ -13,6 +16,9 @@ struct ETFBasketVolumeClassification: Equatable, Sendable {
     var inconsistentMinutes = 0
 
     var hasData: Bool { referenceTurnover > 0 }
+    var largeNetBuy: Double { buyAmounts[0] - sellAmounts[0] }
+    var totalNetBuy: Double { zip(buyAmounts, sellAmounts).reduce(0) { $0 + ($1.0 - $1.1) } }
+    var hasDirectionalData: Bool { buyAmounts.contains { $0 > 0 } || sellAmounts.contains { $0 > 0 } }
 
     /// Coverage of turnover in the computed range.
     var coverage: Double {
@@ -40,7 +46,13 @@ struct ETFBasketVolumeClassification: Equatable, Sendable {
                 }
                 out.coveredTurnover += total
                 for trade in records {
-                    out.amounts[trade.band.rawValue] += trade.estimatedAmount
+                    let bandIndex = trade.band.rawValue
+                    out.amounts[bandIndex] += trade.estimatedAmount
+                    if trade.side == 2 {
+                        out.buyAmounts[bandIndex] += trade.estimatedAmount
+                    } else if trade.side == 1 {
+                        out.sellAmounts[bandIndex] += trade.estimatedAmount
+                    }
                 }
             }
         }
@@ -81,11 +93,16 @@ struct ETFBasketVolumeClassification: Equatable, Sendable {
         return (large, medium, small)
     }
 
-    /// Per-minute basket large-record turnover (yuan); `nil` when the minute is not detail-reconciled.
-    static func minuteLargeAmounts(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
-                                   day: String, throughSlot: Int) -> [Double?] {
-        guard throughSlot >= 0 else { return [] }
-        var amounts = [Double?](repeating: nil, count: throughSlot + 1)
+    /// Per-minute basket directional flows (yuan); `nil` when the minute is not detail-reconciled.
+    static func minuteDirectionalAmounts(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
+                                         day: String, throughSlot: Int)
+    -> (largeBuy: [Double?], largeSell: [Double?], netBuy: [Double?]) {
+        guard throughSlot >= 0 else {
+            return ([], [], [])
+        }
+        var largeBuy = [Double?](repeating: nil, count: throughSlot + 1)
+        var largeSell = [Double?](repeating: nil, count: throughSlot + 1)
+        var netBuy = [Double?](repeating: nil, count: throughSlot + 1)
         for code in Set(ETFDescriptor.basket.map(\.code)) {
             guard let series = minutes[code], series.day == day else { continue }
             let grouped = Dictionary(grouping: trades[code] ?? [], by: \.slot)
@@ -94,11 +111,28 @@ struct ETFBasketVolumeClassification: Equatable, Sendable {
                 let records = grouped[slot] ?? []
                 let detailTurnover = records.reduce(0) { $0 + $1.estimatedAmount }
                 guard !records.isEmpty, detailTurnover > 0, matches(detailTurnover, total) else { continue }
-                let large = records.filter { $0.band == .large }.reduce(0) { $0 + $1.estimatedAmount }
-                amounts[slot] = (amounts[slot] ?? 0) + large
+                var lb = 0.0, ls = 0.0, net = 0.0
+                for trade in records {
+                    if trade.side == 2 {
+                        net += trade.estimatedAmount
+                        if trade.band == .large { lb += trade.estimatedAmount }
+                    } else if trade.side == 1 {
+                        net -= trade.estimatedAmount
+                        if trade.band == .large { ls += trade.estimatedAmount }
+                    }
+                }
+                largeBuy[slot] = (largeBuy[slot] ?? 0) + lb
+                largeSell[slot] = (largeSell[slot] ?? 0) + ls
+                netBuy[slot] = (netBuy[slot] ?? 0) + net
             }
         }
-        return amounts
+        return (largeBuy, largeSell, netBuy)
+    }
+
+    /// Per-minute basket large-record turnover (yuan); `nil` when the minute is not detail-reconciled.
+    static func minuteLargeAmounts(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
+                                   day: String, throughSlot: Int) -> [Double?] {
+        minuteBandAmounts(minutes: minutes, trades: trades, day: day, throughSlot: throughSlot).large
     }
 
     private static func matches(_ detail: Double, _ reference: Double) -> Bool {

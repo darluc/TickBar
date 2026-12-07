@@ -18,10 +18,23 @@ struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
     let coverageRatio: Double
     let inconsistentMinutes: Int
     let finalizedAt: Date
+    /// Optional v1+ extensions (nil on older archives; decoded safely via `decodeIfPresent`).
+    let minuteLargeBuy: [Double?]?
+    let minuteLargeSell: [Double?]?
+    let minuteNetBuy: [Double?]?
+    let bandBuyTotals: [Double]?
+    let bandSellTotals: [Double]?
+    let indexClose: [Double?]?
 
     init(sessionDay: String, minuteTotal: [Double?], minuteLarge: [Double?], minuteMedium: [Double?],
          minuteSmall: [Double?], dayTotal: Double, bandTotals: [Double], classification: ETFBasketVolumeClassification,
-         finalizedAt: Date = Date()) {
+         finalizedAt: Date = Date(),
+         minuteLargeBuy: [Double?]? = nil,
+         minuteLargeSell: [Double?]? = nil,
+         minuteNetBuy: [Double?]? = nil,
+         bandBuyTotals: [Double]? = nil,
+         bandSellTotals: [Double]? = nil,
+         indexClose: [Double?]? = nil) {
         self.schemaVersion = Self.schemaVersion
         self.sessionDay = sessionDay
         self.minuteTotal = minuteTotal
@@ -35,6 +48,12 @@ struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
         self.coverageRatio = classification.coverage
         self.inconsistentMinutes = classification.inconsistentMinutes
         self.finalizedAt = finalizedAt
+        self.minuteLargeBuy = minuteLargeBuy
+        self.minuteLargeSell = minuteLargeSell
+        self.minuteNetBuy = minuteNetBuy
+        self.bandBuyTotals = bandBuyTotals
+        self.bandSellTotals = bandSellTotals
+        self.indexClose = indexClose
     }
 
     static func build(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
@@ -47,6 +66,15 @@ struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
         let triple = ETFBasketVolumeClassification.minuteBandAmounts(minutes: minutes, trades: trades,
                                                                        day: day, throughSlot: throughSlot)
         guard triple.large.count == bars.count else { return nil }
+        let directional = ETFBasketVolumeClassification.minuteDirectionalAmounts(minutes: minutes, trades: trades,
+                                                                                 day: day, throughSlot: throughSlot)
+        let hasDir = directional.netBuy.contains { $0 != nil }
+        let indexSeries = minutes[ETFDescriptor.indexCode].flatMap { series -> [Double?]? in
+            guard series.day == day else { return nil }
+            let slice = Array(series.close.prefix(throughSlot + 1))
+            return slice.contains { $0 != nil } ? slice : nil
+        }
+
         return ETFBasketSessionArchive(
             sessionDay: day,
             minuteTotal: bars.map { Optional.some($0) },
@@ -56,7 +84,13 @@ struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
             dayTotal: dayTotal,
             bandTotals: bands.amounts,
             classification: bands,
-            finalizedAt: Date()
+            finalizedAt: Date(),
+            minuteLargeBuy: hasDir ? directional.largeBuy : nil,
+            minuteLargeSell: hasDir ? directional.largeSell : nil,
+            minuteNetBuy: hasDir ? directional.netBuy : nil,
+            bandBuyTotals: bands.hasDirectionalData ? bands.buyAmounts : nil,
+            bandSellTotals: bands.hasDirectionalData ? bands.sellAmounts : nil,
+            indexClose: indexSeries
         )
     }
 
@@ -84,6 +118,8 @@ struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
         out.cumulative = out.bars.map { sum += $0; return sum }
         var bands = ETFBasketVolumeClassification()
         bands.amounts = bandTotals
+        if let bandBuyTotals, bandBuyTotals.count == 3 { bands.buyAmounts = bandBuyTotals }
+        if let bandSellTotals, bandSellTotals.count == 3 { bands.sellAmounts = bandSellTotals }
         bands.referenceTurnover = referenceTurnover
         bands.coveredTurnover = coveredTurnover
         bands.inconsistentMinutes = inconsistentMinutes
@@ -97,6 +133,12 @@ struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
                 return running
             }
         }
+        if minuteMedium.contains(where: { $0 != nil }) { out.mediumBars = minuteMedium }
+        if minuteSmall.contains(where: { $0 != nil }) { out.smallBars = minuteSmall }
+        if let minuteLargeBuy { out.largeBuyBars = minuteLargeBuy }
+        if let minuteLargeSell { out.largeSellBars = minuteLargeSell }
+        if let minuteNetBuy { out.totalNetBuyBars = minuteNetBuy }
+        if let indexClose { out.index = indexClose }
         return out
     }
 }

@@ -44,6 +44,11 @@ struct ETFDisplay: Equatable, Sendable {
     /// Per-minute large-record turnover (yuan); empty slots mean no reconciled detail for that minute.
     var largeBars: [Double?] = []
     var largeCumulative: [Double?] = []
+    var mediumBars: [Double?] = []
+    var smallBars: [Double?] = []
+    var largeBuyBars: [Double?] = []
+    var largeSellBars: [Double?] = []
+    var totalNetBuyBars: [Double?] = []
 
     var isEmpty: Bool { day.isEmpty }
     var liveSlot: Int { bars.count - 1 }
@@ -101,16 +106,25 @@ struct ETFDisplay: Equatable, Sendable {
                                                                   day: day, throughSlot: through)
             if bands.hasData { out.volumeBands = bands }
             let largeThrough = out.bars.count - 1
-            let large = ETFBasketVolumeClassification.minuteLargeAmounts(minutes: minutes, trades: trades,
-                                                                         day: day, throughSlot: largeThrough)
-            if out.bars.count == large.count, large.contains(where: { $0 != nil }) {
-                out.largeBars = large
+            let perMinute = ETFBasketVolumeClassification.minuteBandAmounts(minutes: minutes, trades: trades,
+                                                                            day: day, throughSlot: largeThrough)
+            if out.bars.count == perMinute.large.count, perMinute.large.contains(where: { $0 != nil }) {
+                out.largeBars = perMinute.large
+                out.mediumBars = perMinute.medium
+                out.smallBars = perMinute.small
                 var running = 0.0
-                out.largeCumulative = large.map { value in
+                out.largeCumulative = perMinute.large.map { value in
                     guard let value else { return nil }
                     running += value
                     return running
                 }
+            }
+            let directional = ETFBasketVolumeClassification.minuteDirectionalAmounts(minutes: minutes, trades: trades,
+                                                                                     day: day, throughSlot: largeThrough)
+            if out.bars.count == directional.netBuy.count, directional.netBuy.contains(where: { $0 != nil }) {
+                out.largeBuyBars = directional.largeBuy
+                out.largeSellBars = directional.largeSell
+                out.totalNetBuyBars = directional.netBuy
             }
         }
 

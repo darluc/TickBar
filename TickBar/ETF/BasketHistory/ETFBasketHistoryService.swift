@@ -45,6 +45,10 @@ final class ETFBasketHistoryService {
         await archiver.loadHistoricalDisplay(day: day)
     }
 
+    func loadAllArchives() async -> [ETFBasketSessionArchive] {
+        await archiver.loadAllArchives()
+    }
+
     func startCloudObservation() {
         stopCloudObservation()
         externalObserver = NotificationCenter.default.addObserver(

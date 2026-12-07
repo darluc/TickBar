@@ -4,7 +4,7 @@ import Foundation
 
 /// Where the ETF panel can be on screen. Polling runs only while one of them shows it.
 enum ETFSurface: Hashable {
-    case popover, pinned
+    case popover, pinned, analysis
 }
 
 /// Footer/header state. Kept apart from the chart data so a status flip never redraws charts.
@@ -176,7 +176,9 @@ final class ETFMonitor: ObservableObject {
         backgroundSleepTask?.cancel()
     }
 
-    private var isPanelVisible: Bool { selectedPage && !surfaces.isEmpty }
+    private var isPanelVisible: Bool {
+        surfaces.contains(.analysis) || (selectedPage && !surfaces.isEmpty)
+    }
 
     /// Polling exists only while the ETF page is on screen; hiding it cancels in-flight requests.
     private func reconcile() {
@@ -360,7 +362,7 @@ final class ETFMonitor: ObservableObject {
 
     // MARK: - MCP
 
-    var mcpPanelVisible: Bool { selectedPage && !surfaces.isEmpty }
+    var mcpPanelVisible: Bool { isPanelVisible }
 
     var mcpLastSuccessfulRefresh: Date? { lastSuccess }
 

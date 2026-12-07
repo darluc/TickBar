@@ -65,6 +65,17 @@ actor ETFBasketHistoryArchiver {
         return (try? await store.listedDays()) ?? []
     }
 
+    func loadAllArchives() async -> [ETFBasketSessionArchive] {
+        let days = (try? await store.listedDays()) ?? []
+        var archives: [ETFBasketSessionArchive] = []
+        for day in days.sorted() {
+            if let archive = try? await store.load(day: day) {
+                archives.append(archive)
+            }
+        }
+        return archives
+    }
+
     func deleteAllLocal() async throws {
         try await store.deleteAllLocal()
         finalizedDays.removeAll()
