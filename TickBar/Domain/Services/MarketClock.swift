@@ -22,10 +22,22 @@ enum MarketOverride: String, Equatable, Sendable {
 }
 
 final class MarketClock: @unchecked Sendable {
+    static let shared = MarketClock()
     private let settingsRepo: SettingsRepository?
 
     init(settingsRepo: SettingsRepository? = nil) {
         self.settingsRepo = settingsRepo
+    }
+
+    static func gregorianCalendar(for timeZone: TimeZone) -> Calendar {
+        let key = "TickBar.Cal.\(timeZone.identifier)"
+        if let cached = Thread.current.threadDictionary[key] as? Calendar {
+            return cached
+        }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        Thread.current.threadDictionary[key] = cal
+        return cal
     }
 
     func status(_ market: Market, at date: Date = Date()) -> MarketStatus {
@@ -40,8 +52,7 @@ final class MarketClock: @unchecked Sendable {
         }
 
         // 2) 周末
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = market.timeZone
+        let cal = Self.gregorianCalendar(for: market.timeZone)
         let weekday = cal.dateComponents([.weekday], from: date).weekday ?? 1
         if weekday == 1 || weekday == 7 { return .closed }
 
@@ -51,8 +62,7 @@ final class MarketClock: @unchecked Sendable {
     /// 不考虑周末/节假日,仅根据时段判断(午休 / 开盘 / 收盘)。
     /// forceOpen 用户认为今天该开,我们就跳过周末检查走这里。
     private func statusByHours(_ market: Market, at date: Date) -> MarketStatus {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = market.timeZone
+        let cal = Self.gregorianCalendar(for: market.timeZone)
         let comps = cal.dateComponents([.hour, .minute], from: date)
         let minutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
 
@@ -102,8 +112,7 @@ final class MarketClock: @unchecked Sendable {
     /// 美股扩展时段(不含常规盘):盘前 04:00-09:30、盘后 16:00-20:00、夜盘 20:00-04:00。
     func usExtendedSession(at date: Date = Date()) -> ExtendedSession? {
         guard overrideToday(for: .us, at: date) != .forceClosed else { return nil }
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = Market.us.timeZone
+        let cal = Self.gregorianCalendar(for: Market.us.timeZone)
         let weekday = cal.dateComponents([.weekday], from: date).weekday ?? 1
         let comps = cal.dateComponents([.hour, .minute], from: date)
         let minutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
@@ -131,8 +140,7 @@ final class MarketClock: @unchecked Sendable {
     func isCurrentUSExtendedTrade(_ tradeDate: Date?, session: ExtendedSession, at date: Date = Date()) -> Bool {
         guard let tradeDate, usExtendedSession(at: date) == session,
               tradeDate <= date.addingTimeInterval(60) else { return false }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = Market.us.timeZone
+        let calendar = Self.gregorianCalendar(for: Market.us.timeZone)
         let hour: Int
         switch session {
         case .preMarket: hour = 4
@@ -163,11 +171,19 @@ final class MarketClock: @unchecked Sendable {
     }
 
     static func dateString(_ date: Date, tz: TimeZone) -> String {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = tz
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
+        let key = "TickBar.DateFmt.yyyyMMdd.\(tz.identifier)"
+        let f: DateFormatter
+        if let cached = Thread.current.threadDictionary[key] as? DateFormatter {
+            f = cached
+        } else {
+            let created = DateFormatter()
+            created.calendar = Calendar(identifier: .gregorian)
+            created.timeZone = tz
+            created.locale = Locale(identifier: "en_US_POSIX")
+            created.dateFormat = "yyyy-MM-dd"
+            Thread.current.threadDictionary[key] = created
+            f = created
+        }
         return f.string(from: date)
     }
 }

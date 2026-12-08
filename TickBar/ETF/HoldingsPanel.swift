@@ -1,5 +1,35 @@
 import SwiftUI
 
+@MainActor
+private final class HoldingsPresentationCache: ObservableObject {
+    private var key: (snapshots: [ETFShareSnapshot], premiums: [String: Double], baseline: String, sort: ETFHoldingsPresentation.SortOrder)?
+    private var cached: ETFHoldingsPresentation?
+
+    func presentation(
+        snapshots: [ETFShareSnapshot],
+        premiums: [String: Double],
+        baseline: String,
+        sort: ETFHoldingsPresentation.SortOrder
+    ) -> ETFHoldingsPresentation {
+        if let cached, let key,
+           key.baseline == baseline,
+           key.sort == sort,
+           key.snapshots == snapshots,
+           key.premiums == premiums {
+            return cached
+        }
+        let built = ETFHoldingsPresentation.build(
+            snapshots: snapshots,
+            premiumPercentByCode: premiums,
+            selectedBaselineDay: baseline,
+            sort: sort
+        )
+        key = (snapshots, premiums, baseline, sort)
+        cached = built
+        return built
+    }
+}
+
 /// ETF share snapshots and day-over-day delta panel.
 /// Per-stock disclosed holdings live in the stock analysis window.
 struct HoldingsPanel: View {
@@ -10,16 +40,17 @@ struct HoldingsPanel: View {
     @State private var selectedBaselineDay = ""
     @State private var expandedCodes: Set<String> = []
     @State private var showNotes = false
+    @StateObject private var presentationCache = HoldingsPresentationCache()
 
     init(model: HoldingsMonitor) {
         self.model = model
     }
 
     var body: some View {
-        let presentation = ETFHoldingsPresentation.build(
+        let presentation = presentationCache.presentation(
             snapshots: model.snapshots,
-            premiumPercentByCode: model.premiumPercentByCode,
-            selectedBaselineDay: selectedBaselineDay,
+            premiums: model.premiumPercentByCode,
+            baseline: selectedBaselineDay,
             sort: sortOrder
         )
 

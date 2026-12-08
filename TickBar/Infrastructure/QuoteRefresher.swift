@@ -37,6 +37,7 @@ final class QuoteRefresher: ObservableObject {
     private let settingsRepo: SettingsRepository?
 
     private var task: Task<Void, Never>?
+    private var sleepTask: Task<Void, Never>?
     private var pace: Pace = .tickerOnly
     private var popoverOpen = false
     private var sleeping = false
@@ -77,6 +78,7 @@ final class QuoteRefresher: ObservableObject {
     deinit {
         for o in observers { NotificationCenter.default.removeObserver(o) }
         task?.cancel()
+        sleepTask?.cancel()
     }
 
     func start() {
@@ -89,6 +91,8 @@ final class QuoteRefresher: ObservableObject {
     func stop() {
         task?.cancel()
         task = nil
+        sleepTask?.cancel()
+        sleepTask = nil
     }
 
     /// 立即触发刷新一次
@@ -135,19 +139,40 @@ final class QuoteRefresher: ObservableObject {
         } else {
             next = .tickerOnly
         }
-        pace = next
+        if pace != next {
+            pace = next
+            sleepTask?.cancel()
+        }
     }
 
     private func runLoop() async {
         await tick()
         while !Task.isCancelled {
             recomputePace()
-            let nextInterval = await MainActor.run { self.interval(for: self.pace) }
+            let nextInterval = interval(for: pace)
+            let sleepSeconds: TimeInterval
             if nextInterval.isInfinite {
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if sleeping || offline {
+                    sleepSeconds = 300
+                } else {
+                    // 休市等待开盘：对齐分钟边界，最长休眠 30s，避免每 5s 空转唤醒
+                    let mod = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
+                    sleepSeconds = max(1.0, min(30.0, 60.0 - mod))
+                }
+                let currentSleep = Task<Void, Never> {
+                    try? await Task.sleep(nanoseconds: UInt64(sleepSeconds * 1_000_000_000))
+                }
+                sleepTask = currentSleep
+                await currentSleep.value
+                sleepTask = nil
                 continue
             }
-            try? await Task.sleep(nanoseconds: UInt64(nextInterval * 1_000_000_000))
+            let currentSleep = Task<Void, Never> {
+                try? await Task.sleep(nanoseconds: UInt64(max(nextInterval, 0.1) * 1_000_000_000))
+            }
+            sleepTask = currentSleep
+            await currentSleep.value
+            sleepTask = nil
             if Task.isCancelled { break }
             await tick()
         }
@@ -190,7 +215,7 @@ final class QuoteRefresher: ObservableObject {
             lastError = nil
 
             if !freshQuotes.isEmpty {
-                quoteCacheRepo?.upsertMany(freshQuotes)
+                quoteCacheRepo?.upsertManyAsync(freshQuotes)
             }
         } catch {
             if let orchestrator = provider as? ProviderOrchestrator {

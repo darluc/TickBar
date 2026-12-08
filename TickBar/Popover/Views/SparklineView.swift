@@ -82,6 +82,22 @@ struct SparklineLayout: Equatable {
     }
 }
 
+/// 单只标的的局部走势订阅槽位，避免全局广播引起 O(N²) 视图重绘。
+@MainActor
+final class SparklineSymbolSlot: ObservableObject {
+    @Published private(set) var points: [Double] = []
+    @Published private(set) var dayBoundaries: [Int] = []
+
+    fileprivate func update(points: [Double], dayBoundaries: [Int]) {
+        if self.points != points {
+            self.points = points
+        }
+        if self.dayBoundaries != dayBoundaries {
+            self.dayBoundaries = dayBoundaries
+        }
+    }
+}
+
 /// 走势时序缓存，按 SymbolID 记录最近接收到的真实分时点或实时行情流。
 @MainActor
 final class SparklineStore: ObservableObject {
@@ -90,16 +106,35 @@ final class SparklineStore: ObservableObject {
     @Published private(set) var history: [SymbolID: [Double]] = [:]
     @Published private(set) var timestamps: [SymbolID: [Date]] = [:]
 
+    private var slots: [SymbolID: SparklineSymbolSlot] = [:]
     private var hasRealTimeline: [SymbolID: Bool] = [:]
     private var lastTimelineFetch: [SymbolID: Date] = [:]
     private let timelineRefreshInterval: TimeInterval = 60
     private let maxFallbackPoints = 50
 
+    func slot(for symbol: SymbolID) -> SparklineSymbolSlot {
+        if let existing = slots[symbol] {
+            return existing
+        }
+        let created = SparklineSymbolSlot()
+        if let pts = history[symbol], pts.count >= 2 {
+            created.update(points: pts, dayBoundaries: [])
+        }
+        slots[symbol] = created
+        return created
+    }
+
     func record(quote: Quote) {
         if let apiPoints = quote.sparklineHistory, apiPoints.count >= 2 {
-            history[quote.symbol] = apiPoints
-            timestamps[quote.symbol] = quote.sparklineTimestamps ?? []
+            let apiTimes = quote.sparklineTimestamps ?? []
+            if history[quote.symbol] != apiPoints {
+                history[quote.symbol] = apiPoints
+            }
+            if timestamps[quote.symbol] != apiTimes {
+                timestamps[quote.symbol] = apiTimes
+            }
             hasRealTimeline[quote.symbol] = true
+            slot(for: quote.symbol).update(points: apiPoints, dayBoundaries: quote.sparklineDayBoundaryIndices)
             return
         }
 
@@ -150,6 +185,7 @@ final class SparklineStore: ObservableObject {
 
         history[sym] = list
         timestamps[sym] = times
+        slot(for: sym).update(points: list, dayBoundaries: quote.sparklineDayBoundaryIndices)
     }
 
     /// 供测试或异步回调写入真实分时数据。
@@ -170,6 +206,7 @@ final class SparklineStore: ObservableObject {
         timestamps[symbol] = updatedDates
         hasRealTimeline[symbol] = true
         lastTimelineFetch[symbol] = Date()
+        slot(for: symbol).update(points: updatedPoints, dayBoundaries: liveQuote?.sparklineDayBoundaryIndices ?? [])
     }
 
     /// 纯读取，不在 SwiftUI body 渲染期间产生状态变更副作用。
@@ -185,8 +222,7 @@ final class SparklineStore: ObservableObject {
 
     static func isSameTradingDay(_ lhs: Date, _ rhs: Date, market: Market) -> Bool {
         if market == .crypto { return true }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = market.timeZone
+        let calendar = MarketClock.gregorianCalendar(for: market.timeZone)
         return calendar.isDate(lhs, inSameDayAs: rhs)
     }
 
@@ -208,13 +244,48 @@ struct SparklineView: View {
     let scheme: TickerColorScheme
     var height: CGFloat = 26
 
-    @ObservedObject private var store = SparklineStore.shared
+    var body: some View {
+        if let q = quote {
+            SparklineSlotCanvas(
+                quote: q,
+                slot: SparklineStore.shared.slot(for: q.symbol),
+                scheme: scheme,
+                height: height
+            )
+            .onAppear {
+                SparklineStore.shared.record(quote: q)
+            }
+            .onChange(of: q.effectivePrice) { _ in
+                SparklineStore.shared.record(quote: q)
+            }
+            .onChange(of: q.timestamp) { _ in
+                SparklineStore.shared.record(quote: q)
+            }
+        } else {
+            GeometryReader { geo in
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: geo.size.height / 2))
+                    path.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height / 2))
+                }
+                .stroke(Color.primary.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+            .frame(height: height)
+        }
+    }
+}
+
+private struct SparklineSlotCanvas: View {
+    let quote: Quote
+    @ObservedObject var slot: SparklineSymbolSlot
+    let scheme: TickerColorScheme
+    let height: CGFloat
 
     var body: some View {
         GeometryReader { geo in
-            if let q = quote, let pts = resolvedPoints(for: q), pts.count >= 2 {
-                let prev = (q.prevClose as NSDecimalNumber).doubleValue
-                let color = q.effectiveChange >= 0 ? SemanticColors.up(scheme: scheme) : SemanticColors.down(scheme: scheme)
+            let pts = resolvedPoints
+            if let pts, pts.count >= 2 {
+                let prev = (quote.prevClose as NSDecimalNumber).doubleValue
+                let color = quote.effectiveChange >= 0 ? SemanticColors.up(scheme: scheme) : SemanticColors.down(scheme: scheme)
                 let layout = SparklineLayout(points: pts, prevClose: prev, size: geo.size)
                 let coords = layout.coordinates
 
@@ -225,7 +296,7 @@ struct SparklineView: View {
 
                     areaGradient(coords: coords, color: color, height: geo.size.height)
 
-                    daySeparators(indices: q.sparklineDayBoundaryIndices, layout: layout)
+                    daySeparators(indices: resolvedBoundaries, layout: layout)
 
                     linePath(coords: coords)
                         .stroke(color, style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
@@ -243,26 +314,20 @@ struct SparklineView: View {
             }
         }
         .frame(height: height)
-        .onAppear {
-            if let q = quote {
-                store.record(quote: q)
-            }
-        }
-        .onChange(of: quote?.effectivePrice) { _ in
-            if let q = quote {
-                store.record(quote: q)
-            }
-        }
-        .onChange(of: quote?.timestamp) { _ in
-            if let q = quote {
-                store.record(quote: q)
-            }
-        }
     }
 
-    private func resolvedPoints(for q: Quote) -> [Double]? {
-        let pts = store.points(for: q)
-        return (pts?.count ?? 0) >= 2 ? pts : nil
+    private var resolvedPoints: [Double]? {
+        if let apiPoints = quote.sparklineHistory, apiPoints.count >= 2 {
+            return apiPoints
+        }
+        return slot.points.count >= 2 ? slot.points : nil
+    }
+
+    private var resolvedBoundaries: [Int] {
+        if quote.sparklineHistory != nil {
+            return quote.sparklineDayBoundaryIndices
+        }
+        return slot.dayBoundaries
     }
 
     private func baseline(y: CGFloat, width: CGFloat) -> some View {

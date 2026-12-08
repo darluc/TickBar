@@ -24,9 +24,8 @@ final class DependencyContainer {
     let etfBasketHistory: ETFBasketHistoryService
     let mcpService: TickBarMCPService
 
-    init() throws {
-        let dbPath = try Database.defaultPath()
-        let database = try Database(path: dbPath)
+    init(database providedDatabase: Database? = nil) throws {
+        let database = try providedDatabase ?? Database(path: try Database.defaultPath())
         self.database = database
         self.settingsRepo = SettingsRepository(dbPool: database.dbPool)
         self.watchlistRepo = WatchlistRepository(dbPool: database.dbPool, settingsRepo: settingsRepo)

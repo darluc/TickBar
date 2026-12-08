@@ -24,18 +24,29 @@ struct ETFVolumeDetailsService: Sendable {
 
     /// Merges a new provider snapshot onto prior rows so a rolling window does not drop history.
     func details(code: String, secid: String, merging cachedRows: [String]) async throws -> (mergedRows: [String], trades: [StockVolumeTrade]) {
+        var cache = StockVolumeDetailCache()
+        if !cachedRows.isEmpty {
+            cache.merge(incoming: cachedRows)
+        }
+        let result = try await details(code: code, secid: secid, cache: cache)
+        return (result.cache?.rows ?? [], result.trades)
+    }
+
+    /// Incremental merge using a pre-populated `StockVolumeDetailCache`.
+    /// Returns `nil` for `cache` when served via Tencent fallback.
+    func details(code: String, secid: String, cache: StockVolumeDetailCache) async throws -> (cache: StockVolumeDetailCache?, trades: [StockVolumeTrade]) {
         do {
             let incoming = try await detailRows(code: code, secid: secid)
-            let merged = StockVolumeService.mergeDetailRows(cachedRows, incoming)
-            let trades = try StockVolumeService.parseDetailRows(merged, code: code)
-            guard !trades.isEmpty else { throw StockVolumeError.noTrades }
-            return (merged, trades)
+            var updated = cache
+            updated.merge(incoming: incoming)
+            guard !updated.trades.isEmpty else { throw StockVolumeError.noTrades }
+            return (updated, updated.trades)
         } catch {
             try Task.checkCancellation()
             guard let symbol = SymbolEncoder.tencent(SymbolID(code: code, market: .a)) else { throw error }
             let snapshot = try await tencent.fetchDetails(symbol: symbol)
             guard !snapshot.trades.isEmpty else { throw StockVolumeError.noTrades }
-            return ([], snapshot.trades)
+            return (nil, snapshot.trades)
         }
     }
 

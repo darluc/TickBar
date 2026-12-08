@@ -153,10 +153,14 @@ struct PopoverRoot: View {
         return "Streaming live"
     }
 
-    private func timeString(from date: Date) -> String {
+    private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private func timeString(from date: Date) -> String {
+        Self.timeFormatter.string(from: date)
     }
 
     private func openSettings() {

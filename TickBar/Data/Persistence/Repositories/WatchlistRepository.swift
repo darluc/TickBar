@@ -64,10 +64,15 @@ final class WatchlistRepository: @unchecked Sendable {
     let dbPool: DatabasePool
     private let settingsRepo: SettingsRepository
     private let cloudSync: WatchlistCloudSyncService
+    private let epochCell: SQLitePathEpoch.Cell
 
     private let lock = NSLock()
     private var cloudSnapshot: WatchlistCloudSnapshot?
     private var cloudActivated = false
+    private var localGroupsCache: [WatchlistGroup]?
+    private var localItemsCache: [WatchItem]?
+    private var localGroupsEpoch: UInt64 = 0
+    private var localItemsEpoch: UInt64 = 0
 
     init(
         dbPool: DatabasePool,
@@ -77,6 +82,7 @@ final class WatchlistRepository: @unchecked Sendable {
         self.dbPool = dbPool
         self.settingsRepo = settingsRepo
         self.cloudSync = cloudSync
+        self.epochCell = SQLitePathEpoch.cell(for: dbPool.path)
 
         cloudSync.startObservingExternalChanges { [weak self] in
             self?.reloadCloudSnapshotFromRemote()
@@ -122,7 +128,10 @@ final class WatchlistRepository: @unchecked Sendable {
     }
 
     private func usesCloudStore() -> Bool {
-        iCloudWatchlistSyncEnabled && cloudActivated
+        lock.lock()
+        let active = cloudActivated
+        lock.unlock()
+        return active && iCloudWatchlistSyncEnabled
     }
 
     @discardableResult
@@ -237,6 +246,14 @@ final class WatchlistRepository: @unchecked Sendable {
     }
 
     private func localAllGroups() throws -> [WatchlistGroup] {
+        let currentEpoch = epochCell.current
+        lock.lock()
+        if let cached = localGroupsCache, localGroupsEpoch == currentEpoch {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
         var groups = try dbPool.read { db in
             try GroupRecord.order(Column("order").asc, Column("createdAt").asc).fetchAll(db)
         }.compactMap { $0.toDomain() }
@@ -246,6 +263,11 @@ final class WatchlistRepository: @unchecked Sendable {
             try localUpsertGroup(defaultGroup)
             groups = [defaultGroup]
         }
+        let postEpoch = epochCell.current
+        lock.lock()
+        localGroupsCache = groups
+        localGroupsEpoch = postEpoch
+        lock.unlock()
         return groups
     }
 
@@ -267,6 +289,10 @@ final class WatchlistRepository: @unchecked Sendable {
         try dbPool.write { db in
             try GroupRecord.from(group).save(db)
         }
+        epochCell.bump()
+        lock.lock()
+        localGroupsCache = nil
+        lock.unlock()
     }
 
     func deleteGroup(id: UUID) throws {
@@ -294,6 +320,11 @@ final class WatchlistRepository: @unchecked Sendable {
                 try GroupRecord.from(defaultGroup).save(db)
             }
         }
+        epochCell.bump()
+        lock.lock()
+        localGroupsCache = nil
+        localItemsCache = nil
+        lock.unlock()
     }
 
     func reorderGroups(ids: [UUID]) throws {
@@ -319,6 +350,10 @@ final class WatchlistRepository: @unchecked Sendable {
                 )
             }
         }
+        epochCell.bump()
+        lock.lock()
+        localGroupsCache = nil
+        lock.unlock()
     }
 
     func observeGroups() -> AsyncStream<[WatchlistGroup]> {
@@ -346,7 +381,13 @@ final class WatchlistRepository: @unchecked Sendable {
                 }
                 return groups
             }
-            let cancellable = observation.start(in: dbPool, onError: { _ in }) { groups in
+            let cancellable = observation.start(in: dbPool, onError: { _ in }) { [weak self] groups in
+                if let self {
+                    self.lock.lock()
+                    self.localGroupsCache = groups
+                    self.localGroupsEpoch = self.epochCell.current
+                    self.lock.unlock()
+                }
                 continuation.yield(groups)
             }
             continuation.onTermination = { @Sendable _ in
@@ -374,9 +415,24 @@ final class WatchlistRepository: @unchecked Sendable {
     }
 
     private func localAll() throws -> [WatchItem] {
-        try dbPool.read { db in
+        let currentEpoch = epochCell.current
+        lock.lock()
+        if let cached = localItemsCache, localItemsEpoch == currentEpoch {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        let items = try dbPool.read { db in
             try WatchRecord.order(Column("order").asc, Column("createdAt").asc).fetchAll(db)
         }.compactMap { $0.toDomain() }
+
+        let postEpoch = epochCell.current
+        lock.lock()
+        localItemsCache = items
+        localItemsEpoch = postEpoch
+        lock.unlock()
+        return items
     }
 
     func upsert(_ item: WatchItem) throws {
@@ -397,6 +453,10 @@ final class WatchlistRepository: @unchecked Sendable {
         try dbPool.write { db in
             try WatchRecord.from(item).save(db)
         }
+        epochCell.bump()
+        lock.lock()
+        localItemsCache = nil
+        lock.unlock()
     }
 
     func delete(id: UUID) throws {
@@ -409,6 +469,10 @@ final class WatchlistRepository: @unchecked Sendable {
         _ = try dbPool.write { db in
             try WatchRecord.deleteOne(db, key: id.uuidString)
         }
+        epochCell.bump()
+        lock.lock()
+        localItemsCache = nil
+        lock.unlock()
     }
 
     func deleteAll(watchlistId: UUID? = nil) throws {
@@ -434,6 +498,10 @@ final class WatchlistRepository: @unchecked Sendable {
                 _ = try WatchRecord.deleteAll(db)
             }
         }
+        epochCell.bump()
+        lock.lock()
+        localItemsCache = nil
+        lock.unlock()
     }
 
     func reorder(ids: [UUID]) throws {
@@ -459,6 +527,10 @@ final class WatchlistRepository: @unchecked Sendable {
                 )
             }
         }
+        epochCell.bump()
+        lock.lock()
+        localItemsCache = nil
+        lock.unlock()
     }
 
     func observeAll(watchlistId: UUID? = nil) -> AsyncStream<[WatchItem]> {
@@ -486,7 +558,13 @@ final class WatchlistRepository: @unchecked Sendable {
                 }
                 return try request.fetchAll(db).compactMap { $0.toDomain() }
             }
-            let cancellable = observation.start(in: dbPool, onError: { _ in }) { items in
+            let cancellable = observation.start(in: dbPool, onError: { _ in }) { [weak self] items in
+                if let self, watchlistId == nil {
+                    self.lock.lock()
+                    self.localItemsCache = items
+                    self.localItemsEpoch = self.epochCell.current
+                    self.lock.unlock()
+                }
                 continuation.yield(items)
             }
             continuation.onTermination = { @Sendable _ in

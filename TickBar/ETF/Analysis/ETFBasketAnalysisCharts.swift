@@ -105,147 +105,11 @@ struct AnalysisIntradayMainCanvas: View {
 
     var body: some View {
         GeometryReader { geo in
-            Canvas { context, size in
-                let plot = AnalysisTimePlot(size: size)
-                let session = report.session
-                let count = session.minuteTotal.count
-
-                // Pulse cluster highlight bands
-                for cluster in report.pulses {
-                    let x0 = plot.x(cluster.startSlot) - plot.slotWidth / 2
-                    let x1 = plot.x(cluster.endSlot) + plot.slotWidth / 2
-                    let bandRect = CGRect(
-                        x: x0,
-                        y: AnalysisTimePlot.top,
-                        width: max(x1 - x0, plot.slotWidth),
-                        height: plot.height
-                    )
-                    context.fill(Path(bandRect), with: .color(AnalysisChartPalette.large.opacity(0.11)))
-                }
-
-                let barW = max(plot.slotWidth - 0.6, 0.9)
-
-                switch mode {
-                case .composition:
-                    let peak = max(session.minuteTotal.compactMap { $0 }.max() ?? 0, 1)
-                    plot.drawAxes(&context, low: 0, high: peak) { val in
-                        String(format: "%.2f", val / 1e8)
-                    }
-
-                    var largePath = Path()
-                    var mediumPath = Path()
-                    var smallPath = Path()
-                    var unknownPath = Path()
-
-                    for slot in 0..<count {
-                        guard let total = session.minuteTotal[slot], total > 0 else { continue }
-                        let x = plot.x(slot) - barW / 2
-                        if let l = session.minuteLarge[slot] {
-                            let m = session.minuteMedium[slot] ?? 0
-                            let s = session.minuteSmall[slot] ?? 0
-                            let classified = l + m + s
-                            var sum = 0.0
-                            if l > 0 {
-                                let y0 = plot.y(sum / peak)
-                                sum += l
-                                let y1 = plot.y(sum / peak)
-                                largePath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
-                            }
-                            if m > 0 {
-                                let y0 = plot.y(sum / peak)
-                                sum += m
-                                let y1 = plot.y(sum / peak)
-                                mediumPath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
-                            }
-                            if s > 0 {
-                                let y0 = plot.y(sum / peak)
-                                sum += s
-                                let y1 = plot.y(sum / peak)
-                                smallPath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
-                            }
-                            if total > classified + 1 {
-                                let y0 = plot.y(sum / peak)
-                                let y1 = plot.y(total / peak)
-                                unknownPath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
-                            }
-                        } else {
-                            let y0 = plot.y(0)
-                            let y1 = plot.y(total / peak)
-                            unknownPath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
-                        }
-                    }
-
-                    context.fill(largePath, with: .color(AnalysisChartPalette.large))
-                    context.fill(mediumPath, with: .color(AnalysisChartPalette.medium))
-                    context.fill(smallPath, with: .color(AnalysisChartPalette.small))
-                    context.fill(unknownPath, with: .color(AnalysisChartPalette.unknown))
-
-                    // Overlay 000001 Index close scaled to its intraday range
-                    let validIndex = session.indexClose.compactMap { $0 }
-                    if validIndex.count >= 2, let lo = validIndex.min(), let hi = validIndex.max() {
-                        let span = max(hi - lo, 0.01)
-                        var idxPath = Path()
-                        var open = false
-                        for (slot, val) in session.indexClose.enumerated() {
-                            guard let val else { open = false; continue }
-                            let frac = 0.08 + ((val - lo) / span) * 0.84
-                            let pt = CGPoint(x: plot.x(slot), y: plot.y(frac))
-                            if open { idxPath.addLine(to: pt) } else { idxPath.move(to: pt); open = true }
-                        }
-                        context.stroke(
-                            idxPath,
-                            with: .color(AnalysisChartPalette.indexLine),
-                            style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
-                        )
-                    }
-
-                case .directional:
-                    let maxAbsNet = max(report.largeNetBuy.compactMap { $0.map(abs) }.max() ?? 0, 1e6)
-                    plot.drawAxes(&context, low: -maxAbsNet, high: maxAbsNet, zeroLineFraction: 0.5) { val in
-                        val == 0 ? "0" : String(format: "%+.2f", val / 1e8)
-                    }
-
-                    let upColor = SemanticColors.up(scheme: scheme)
-                    let downColor = SemanticColors.down(scheme: scheme)
-                    var posPath = Path()
-                    var negPath = Path()
-                    let zeroY = plot.y(0.5)
-
-                    for (slot, net) in report.largeNetBuy.enumerated() {
-                        guard let net, net != 0 else { continue }
-                        let x = plot.x(slot) - barW / 2
-                        let frac = 0.5 + (net / (2 * maxAbsNet))
-                        let targetY = plot.y(frac)
-                        if net > 0 {
-                            posPath.addRect(CGRect(x: x, y: targetY, width: barW, height: max(zeroY - targetY, 0.8)))
-                        } else {
-                            negPath.addRect(CGRect(x: x, y: zeroY, width: barW, height: max(targetY - zeroY, 0.8)))
-                        }
-                    }
-                    context.fill(posPath, with: .color(upColor.opacity(0.85)))
-                    context.fill(negPath, with: .color(downColor.opacity(0.85)))
-
-                    // Overlay cumulative large net buy line scaled to its own range
-                    let cumValues = report.cumulativeLargeNetBuy.compactMap { $0 }
-                    if cumValues.count >= 2 {
-                        let cumExtent = max(cumValues.map(abs).max() ?? 0, 1)
-                        var cumPath = Path()
-                        var open = false
-                        for (slot, val) in report.cumulativeLargeNetBuy.enumerated() {
-                            guard let val else { open = false; continue }
-                            let frac = 0.5 + (val / (2.2 * cumExtent))
-                            let pt = CGPoint(x: plot.x(slot), y: plot.y(frac))
-                            if open { cumPath.addLine(to: pt) } else { cumPath.move(to: pt); open = true }
-                        }
-                        context.stroke(
-                            cumPath,
-                            with: .color(AnalysisChartPalette.indexLine),
-                            style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
-                        )
-                    }
-                }
-
-                plot.drawCrosshair(&context, slot: activeSlot, pinned: isPinned)
+            ZStack {
+                AnalysisIntradayMainBaseCanvas(report: report, mode: mode, scheme: scheme)
+                    .equatable()
+                AnalysisCrosshairOverlay(slot: activeSlot, pinned: isPinned)
+                    .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
@@ -268,6 +132,167 @@ struct AnalysisIntradayMainCanvas: View {
     }
 }
 
+private struct AnalysisCrosshairOverlay: View {
+    let slot: Int?
+    let pinned: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let plot = AnalysisTimePlot(size: size)
+            plot.drawCrosshair(&context, slot: slot, pinned: pinned)
+        }
+    }
+}
+
+private struct AnalysisIntradayMainBaseCanvas: View, Equatable {
+    let report: ETFBasketSingleDayReport
+    let mode: ETFBasketAnalysisViewModel.IntradayChartMode
+    let scheme: TickerColorScheme
+
+    var body: some View {
+        Canvas { context, size in
+            let plot = AnalysisTimePlot(size: size)
+            let session = report.session
+            let count = session.minuteTotal.count
+
+            // Pulse cluster highlight bands
+            for cluster in report.pulses {
+                let x0 = plot.x(cluster.startSlot) - plot.slotWidth / 2
+                let x1 = plot.x(cluster.endSlot) + plot.slotWidth / 2
+                let bandRect = CGRect(
+                    x: x0,
+                    y: AnalysisTimePlot.top,
+                    width: max(x1 - x0, plot.slotWidth),
+                    height: plot.height
+                )
+                context.fill(Path(bandRect), with: .color(AnalysisChartPalette.large.opacity(0.11)))
+            }
+
+            let barW = max(plot.slotWidth - 0.6, 0.9)
+
+            switch mode {
+            case .composition:
+                let peak = max(session.minuteTotal.compactMap { $0 }.max() ?? 0, 1)
+                plot.drawAxes(&context, low: 0, high: peak) { val in
+                    String(format: "%.2f", val / 1e8)
+                }
+
+                var largePath = Path()
+                var mediumPath = Path()
+                var smallPath = Path()
+                var unknownPath = Path()
+
+                for slot in 0..<count {
+                    guard let total = session.minuteTotal[slot], total > 0 else { continue }
+                    let x = plot.x(slot) - barW / 2
+                    if let l = session.minuteLarge[slot] {
+                        let m = session.minuteMedium[slot] ?? 0
+                        let s = session.minuteSmall[slot] ?? 0
+                        let classified = l + m + s
+                        var sum = 0.0
+                        if l > 0 {
+                            let y0 = plot.y(sum / peak)
+                            sum += l
+                            let y1 = plot.y(sum / peak)
+                            largePath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
+                        }
+                        if m > 0 {
+                            let y0 = plot.y(sum / peak)
+                            sum += m
+                            let y1 = plot.y(sum / peak)
+                            mediumPath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
+                        }
+                        if s > 0 {
+                            let y0 = plot.y(sum / peak)
+                            sum += s
+                            let y1 = plot.y(sum / peak)
+                            smallPath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
+                        }
+                        if total > classified + 1 {
+                            let y0 = plot.y(sum / peak)
+                            let y1 = plot.y(total / peak)
+                            unknownPath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
+                        }
+                    } else {
+                        let y0 = plot.y(0)
+                        let y1 = plot.y(total / peak)
+                        unknownPath.addRect(CGRect(x: x, y: y1, width: barW, height: max(y0 - y1, 0.5)))
+                    }
+                }
+
+                context.fill(largePath, with: .color(AnalysisChartPalette.large))
+                context.fill(mediumPath, with: .color(AnalysisChartPalette.medium))
+                context.fill(smallPath, with: .color(AnalysisChartPalette.small))
+                context.fill(unknownPath, with: .color(AnalysisChartPalette.unknown))
+
+                // Overlay 000001 Index close scaled to its intraday range
+                let validIndex = session.indexClose.compactMap { $0 }
+                if validIndex.count >= 2, let lo = validIndex.min(), let hi = validIndex.max() {
+                    let span = max(hi - lo, 0.01)
+                    var idxPath = Path()
+                    var open = false
+                    for (slot, val) in session.indexClose.enumerated() {
+                        guard let val else { open = false; continue }
+                        let frac = 0.08 + ((val - lo) / span) * 0.84
+                        let pt = CGPoint(x: plot.x(slot), y: plot.y(frac))
+                        if open { idxPath.addLine(to: pt) } else { idxPath.move(to: pt); open = true }
+                    }
+                    context.stroke(
+                        idxPath,
+                        with: .color(AnalysisChartPalette.indexLine),
+                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+                    )
+                }
+
+            case .directional:
+                let maxAbsNet = max(report.largeNetBuy.compactMap { $0.map(abs) }.max() ?? 0, 1e6)
+                plot.drawAxes(&context, low: -maxAbsNet, high: maxAbsNet, zeroLineFraction: 0.5) { val in
+                    val == 0 ? "0" : String(format: "%+.2f", val / 1e8)
+                }
+
+                let upColor = SemanticColors.up(scheme: scheme)
+                let downColor = SemanticColors.down(scheme: scheme)
+                var posPath = Path()
+                var negPath = Path()
+                let zeroY = plot.y(0.5)
+
+                for (slot, net) in report.largeNetBuy.enumerated() {
+                    guard let net, net != 0 else { continue }
+                    let x = plot.x(slot) - barW / 2
+                    let frac = 0.5 + (net / (2 * maxAbsNet))
+                    let targetY = plot.y(frac)
+                    if net > 0 {
+                        posPath.addRect(CGRect(x: x, y: targetY, width: barW, height: max(zeroY - targetY, 0.8)))
+                    } else {
+                        negPath.addRect(CGRect(x: x, y: zeroY, width: barW, height: max(targetY - zeroY, 0.8)))
+                    }
+                }
+                context.fill(posPath, with: .color(upColor.opacity(0.85)))
+                context.fill(negPath, with: .color(downColor.opacity(0.85)))
+
+                // Overlay cumulative large net buy line scaled to its own range
+                let cumValues = report.cumulativeLargeNetBuy.compactMap { $0 }
+                if cumValues.count >= 2 {
+                    let cumExtent = max(cumValues.map(abs).max() ?? 0, 1)
+                    var cumPath = Path()
+                    var open = false
+                    for (slot, val) in report.cumulativeLargeNetBuy.enumerated() {
+                        guard let val else { open = false; continue }
+                        let frac = 0.5 + (val / (2.2 * cumExtent))
+                        let pt = CGPoint(x: plot.x(slot), y: plot.y(frac))
+                        if open { cumPath.addLine(to: pt) } else { cumPath.move(to: pt); open = true }
+                    }
+                    context.stroke(
+                        cumPath,
+                        with: .color(AnalysisChartPalette.indexLine),
+                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)
+                    )
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Tab 1 Lower Ratio & Rolling Intensity Canvas
 
 struct AnalysisIntradayRatioCanvas: View {
@@ -279,71 +304,11 @@ struct AnalysisIntradayRatioCanvas: View {
 
     var body: some View {
         GeometryReader { geo in
-            Canvas { context, size in
-                let plot = AnalysisTimePlot(size: size)
-                plot.drawAxes(&context, low: 0, high: 1, zeroLineFraction: 0.5) { val in
-                    String(format: "%.0f%%", val * 100)
-                }
-
-                // Large % line + soft area fill
-                var linePath = Path()
-                var areaPath = Path()
-                var open = false
-                var segmentStartX: CGFloat = 0
-                var lastX: CGFloat = 0
-
-                for (slot, ratio) in report.largeRatio.enumerated() {
-                    guard let ratio else {
-                        if open {
-                            areaPath.addLine(to: CGPoint(x: lastX, y: plot.y(0)))
-                            areaPath.addLine(to: CGPoint(x: segmentStartX, y: plot.y(0)))
-                            areaPath.closeSubpath()
-                            open = false
-                        }
-                        continue
-                    }
-                    let pt = CGPoint(x: plot.x(slot), y: plot.y(ratio))
-                    if open {
-                        linePath.addLine(to: pt)
-                        areaPath.addLine(to: pt)
-                    } else {
-                        linePath.move(to: pt)
-                        areaPath.move(to: pt)
-                        segmentStartX = pt.x
-                        open = true
-                    }
-                    lastX = pt.x
-                }
-                if open {
-                    areaPath.addLine(to: CGPoint(x: lastX, y: plot.y(0)))
-                    areaPath.addLine(to: CGPoint(x: segmentStartX, y: plot.y(0)))
-                    areaPath.closeSubpath()
-                }
-                context.fill(areaPath, with: .color(AnalysisChartPalette.large.opacity(0.16)))
-                context.stroke(
-                    linePath,
-                    with: .color(AnalysisChartPalette.large),
-                    style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
-                )
-
-                // 5-min rolling Large intensity normalized by its peak
-                let rollPeak = max(report.rolling5mLarge.max() ?? 0, 1)
-                if report.rolling5mLarge.count >= 2 {
-                    var rollPath = Path()
-                    var rOpen = false
-                    for (slot, value) in report.rolling5mLarge.enumerated() {
-                        if slot == 121 { rOpen = false } // break across lunch
-                        let pt = CGPoint(x: plot.x(slot), y: plot.y(value / rollPeak * 0.92))
-                        if rOpen { rollPath.addLine(to: pt) } else { rollPath.move(to: pt); rOpen = true }
-                    }
-                    context.stroke(
-                        rollPath,
-                        with: .color(AnalysisChartPalette.rollingLine),
-                        style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round, dash: [3, 2])
-                    )
-                }
-
-                plot.drawCrosshair(&context, slot: activeSlot, pinned: isPinned)
+            ZStack {
+                AnalysisIntradayRatioBaseCanvas(report: report)
+                    .equatable()
+                AnalysisCrosshairOverlay(slot: activeSlot, pinned: isPinned)
+                    .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
@@ -362,6 +327,77 @@ struct AnalysisIntradayRatioCanvas: View {
                         onTapSlot(plot.slot(atX: value.location.x))
                     }
             )
+        }
+    }
+}
+
+private struct AnalysisIntradayRatioBaseCanvas: View, Equatable {
+    let report: ETFBasketSingleDayReport
+
+    var body: some View {
+        Canvas { context, size in
+            let plot = AnalysisTimePlot(size: size)
+            plot.drawAxes(&context, low: 0, high: 1, zeroLineFraction: 0.5) { val in
+                String(format: "%.0f%%", val * 100)
+            }
+
+            // Large % line + soft area fill
+            var linePath = Path()
+            var areaPath = Path()
+            var open = false
+            var segmentStartX: CGFloat = 0
+            var lastX: CGFloat = 0
+
+            for (slot, ratio) in report.largeRatio.enumerated() {
+                guard let ratio else {
+                    if open {
+                        areaPath.addLine(to: CGPoint(x: lastX, y: plot.y(0)))
+                        areaPath.addLine(to: CGPoint(x: segmentStartX, y: plot.y(0)))
+                        areaPath.closeSubpath()
+                        open = false
+                    }
+                    continue
+                }
+                let pt = CGPoint(x: plot.x(slot), y: plot.y(ratio))
+                if open {
+                    linePath.addLine(to: pt)
+                    areaPath.addLine(to: pt)
+                } else {
+                    linePath.move(to: pt)
+                    areaPath.move(to: pt)
+                    segmentStartX = pt.x
+                    open = true
+                }
+                lastX = pt.x
+            }
+            if open {
+                areaPath.addLine(to: CGPoint(x: lastX, y: plot.y(0)))
+                areaPath.addLine(to: CGPoint(x: segmentStartX, y: plot.y(0)))
+                areaPath.closeSubpath()
+            }
+            context.fill(areaPath, with: .color(AnalysisChartPalette.large.opacity(0.16)))
+            context.stroke(
+                linePath,
+                with: .color(AnalysisChartPalette.large),
+                style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
+            )
+
+            // 5-min rolling Large intensity normalized by its peak
+            let rollPeak = max(report.rolling5mLarge.max() ?? 0, 1)
+            if report.rolling5mLarge.count >= 2 {
+                var rollPath = Path()
+                var rOpen = false
+                for (slot, value) in report.rolling5mLarge.enumerated() {
+                    if slot == 121 { rOpen = false } // break across lunch
+                    let pt = CGPoint(x: plot.x(slot), y: plot.y(value / rollPeak * 0.92))
+                    if rOpen { rollPath.addLine(to: pt) } else { rollPath.move(to: pt); rOpen = true }
+                }
+                context.stroke(
+                    rollPath,
+                    with: .color(AnalysisChartPalette.rollingLine),
+                    style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round, dash: [3, 2])
+                )
+            }
         }
     }
 }
@@ -519,66 +555,16 @@ struct AnalysisSessionOverlayCanvas: View {
 
     var body: some View {
         GeometryReader { geo in
-            Canvas { context, size in
-                let plot = AnalysisTimePlot(size: size)
-                var allValues = seriesList.flatMap { $0.values.compactMap { $0 } }
-                if let baselineCurve {
-                    allValues.append(contentsOf: baselineCurve.values)
-                }
-
-                let isDiverging = metric == .largeNetBuyCumulative
-                let low: Double
-                let high: Double
-                let zeroFrac: Double?
-                if isDiverging {
-                    let extent = max(allValues.map(abs).max() ?? 0, 1e6)
-                    low = -extent
-                    high = extent
-                    zeroFrac = 0.5
-                } else {
-                    low = 0
-                    high = max(allValues.max() ?? 0, 1e6)
-                    zeroFrac = nil
-                }
-
-                plot.drawAxes(&context, low: low, high: high, zeroLineFraction: zeroFrac) { val in
-                    isDiverging ? (val == 0 ? "0" : String(format: "%+.1f", val / 1e8)) : String(format: "%.0f", val / 1e8)
-                }
-
-                let span = max(high - low, 1)
-
-                if let baselineCurve, !isDiverging {
-                    var bPath = Path()
-                    var open = false
-                    for (slot, val) in zip(baselineCurve.slots, baselineCurve.values) {
-                        let frac = (val - low) / span
-                        let pt = CGPoint(x: plot.x(slot), y: plot.y(frac))
-                        if open { bPath.addLine(to: pt) } else { bPath.move(to: pt); open = true }
-                    }
-                    context.stroke(
-                        bPath,
-                        with: .color(.secondary.opacity(0.65)),
-                        style: StrokeStyle(lineWidth: 1.3, dash: [4, 3])
-                    )
-                }
-
-                for series in seriesList {
-                    let color = colorForDay[series.day] ?? SemanticColors.pulseBrandBlue
-                    var path = Path()
-                    var open = false
-                    for (slot, val) in series.values.enumerated() {
-                        guard let val else { open = false; continue }
-                        let pt = CGPoint(x: plot.x(slot), y: plot.y((val - low) / span))
-                        if open { path.addLine(to: pt) } else { path.move(to: pt); open = true }
-                    }
-                    context.stroke(
-                        path,
-                        with: .color(color),
-                        style: StrokeStyle(lineWidth: series.isLive ? 2.1 : 1.5, lineCap: .round, lineJoin: .round)
-                    )
-                }
-
-                plot.drawCrosshair(&context, slot: hoverSlot, pinned: false)
+            ZStack {
+                AnalysisSessionOverlayBaseCanvas(
+                    seriesList: seriesList,
+                    metric: metric,
+                    baselineCurve: baselineCurve,
+                    colorForDay: colorForDay
+                )
+                .equatable()
+                AnalysisCrosshairOverlay(slot: hoverSlot, pinned: false)
+                    .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
@@ -589,6 +575,75 @@ struct AnalysisSessionOverlayCanvas: View {
                 case .ended:
                     onHoverSlot(nil)
                 }
+            }
+        }
+    }
+}
+
+private struct AnalysisSessionOverlayBaseCanvas: View, Equatable {
+    let seriesList: [ETFBasketMultiDayReport.OverlaySeries]
+    let metric: ETFBasketMultiDayReport.OverlayMetric
+    let baselineCurve: ETFCurve?
+    let colorForDay: [String: Color]
+
+    var body: some View {
+        Canvas { context, size in
+            let plot = AnalysisTimePlot(size: size)
+            var allValues = seriesList.flatMap { $0.values.compactMap { $0 } }
+            if let baselineCurve {
+                allValues.append(contentsOf: baselineCurve.values)
+            }
+
+            let isDiverging = metric == .largeNetBuyCumulative
+            let low: Double
+            let high: Double
+            let zeroFrac: Double?
+            if isDiverging {
+                let extent = max(allValues.map(abs).max() ?? 0, 1e6)
+                low = -extent
+                high = extent
+                zeroFrac = 0.5
+            } else {
+                low = 0
+                high = max(allValues.max() ?? 0, 1e6)
+                zeroFrac = nil
+            }
+
+            plot.drawAxes(&context, low: low, high: high, zeroLineFraction: zeroFrac) { val in
+                isDiverging ? (val == 0 ? "0" : String(format: "%+.1f", val / 1e8)) : String(format: "%.0f", val / 1e8)
+            }
+
+            let span = max(high - low, 1)
+
+            if let baselineCurve, !isDiverging {
+                var bPath = Path()
+                var open = false
+                for (slot, val) in zip(baselineCurve.slots, baselineCurve.values) {
+                    let frac = (val - low) / span
+                    let pt = CGPoint(x: plot.x(slot), y: plot.y(frac))
+                    if open { bPath.addLine(to: pt) } else { bPath.move(to: pt); open = true }
+                }
+                context.stroke(
+                    bPath,
+                    with: .color(.secondary.opacity(0.65)),
+                    style: StrokeStyle(lineWidth: 1.3, dash: [4, 3])
+                )
+            }
+
+            for series in seriesList {
+                let color = colorForDay[series.day] ?? SemanticColors.pulseBrandBlue
+                var path = Path()
+                var open = false
+                for (slot, val) in series.values.enumerated() {
+                    guard let val else { open = false; continue }
+                    let pt = CGPoint(x: plot.x(slot), y: plot.y((val - low) / span))
+                    if open { path.addLine(to: pt) } else { path.move(to: pt); open = true }
+                }
+                context.stroke(
+                    path,
+                    with: .color(color),
+                    style: StrokeStyle(lineWidth: series.isLive ? 2.1 : 1.5, lineCap: .round, lineJoin: .round)
+                )
             }
         }
     }
@@ -688,73 +743,15 @@ struct AnalysisHeatmapCanvas: View {
 
     var body: some View {
         GeometryReader { geo in
-            Canvas { context, size in
-                let rowCount = max(report.rows.count, 1)
-                let plotW = max(size.width - Self.gutter, 1)
-                let plotH = max(size.height - Self.axisH, 1)
-                let cellW = plotW / CGFloat(ETFBasketAnalysisEngine.bucketCount)
-                let cellH = plotH / CGFloat(rowCount)
-
-                for (rowIdx, row) in report.rows.enumerated() {
-                    let y = CGFloat(rowIdx) * cellH
-                    let shortDay = row.day.count >= 10 ? String(row.day.dropFirst(5)) : row.day
-                    let dayLabel = row.isLive ? "\(shortDay)●" : shortDay
-                    context.draw(
-                        context.resolve(
-                            Text(dayLabel)
-                                .font(.system(size: 8.5, weight: row.isLive ? .semibold : .regular, design: .monospaced))
-                                .foregroundColor(row.isLive ? SemanticColors.pulseBrandBlue : .secondary)
-                        ),
-                        at: CGPoint(x: Self.gutter - 6, y: y + cellH / 2),
-                        anchor: .trailing
-                    )
-
-                    for cell in row.cells {
-                        let x = Self.gutter + CGFloat(cell.bucket) * cellW
-                        let rect = CGRect(
-                            x: x + 0.6,
-                            y: y + 0.8,
-                            width: max(cellW - 1.2, 1),
-                            height: max(cellH - 1.6, 1)
-                        )
-                        context.fill(Path(rect), with: .color(cellColor(for: cell)))
-
-                        let selection = ETFBasketAnalysisViewModel.HeatmapSelection(day: row.day, bucket: cell.bucket)
-                        if selectedCell == selection {
-                            context.stroke(Path(rect), with: .color(.primary), lineWidth: 1.5)
-                        } else if hoveredCell == selection {
-                            context.stroke(Path(rect), with: .color(.primary.opacity(0.6)), lineWidth: 1)
-                        }
-                    }
-                }
-
-                // Lunch break divider between bucket 23 (11:30) and 24 (13:01)
-                let lunchX = Self.gutter + CGFloat(24) * cellW
-                var lunchLine = Path()
-                lunchLine.move(to: CGPoint(x: lunchX, y: 0))
-                lunchLine.addLine(to: CGPoint(x: lunchX, y: plotH))
-                context.stroke(lunchLine, with: .color(.secondary.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-
-                // Time axis labels
-                let ticks: [(Int, String, UnitPoint)] = [
-                    (0, "09:30", .topLeading),
-                    (12, "10:30", .top),
-                    (24, "13:01", .top),
-                    (36, "14:00", .top),
-                    (47, "15:00", .topTrailing)
-                ]
-                for (bucket, label, anchor) in ticks {
-                    let tx: CGFloat = {
-                        if bucket == 0 { return Self.gutter }
-                        if bucket == 47 { return size.width }
-                        return Self.gutter + (CGFloat(bucket) + 0.5) * cellW
-                    }()
-                    context.draw(
-                        context.resolve(Text(label).font(.system(size: 8.5, design: .monospaced)).foregroundColor(.secondary)),
-                        at: CGPoint(x: tx, y: plotH + 2),
-                        anchor: anchor
-                    )
-                }
+            ZStack {
+                AnalysisHeatmapBaseCanvas(report: report, metric: metric, scheme: scheme)
+                    .equatable()
+                AnalysisHeatmapSelectionOverlay(
+                    rows: report.rows,
+                    selectedCell: selectedCell,
+                    hoveredCell: hoveredCell
+                )
+                .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
@@ -776,6 +773,128 @@ struct AnalysisHeatmapCanvas: View {
         }
     }
 
+    private func cellAt(_ point: CGPoint, size: CGSize) -> ETFBasketAnalysisViewModel.HeatmapSelection? {
+        guard !report.rows.isEmpty, point.x >= Self.gutter else { return nil }
+        let plotW = max(size.width - Self.gutter, 1)
+        let plotH = max(size.height - Self.axisH, 1)
+        guard point.y >= 0, point.y < plotH else { return nil }
+        let bucket = min(max(Int(((point.x - Self.gutter) / plotW) * CGFloat(ETFBasketAnalysisEngine.bucketCount)), 0), ETFBasketAnalysisEngine.bucketCount - 1)
+        let rowIdx = min(max(Int((point.y / plotH) * CGFloat(report.rows.count)), 0), report.rows.count - 1)
+        return ETFBasketAnalysisViewModel.HeatmapSelection(day: report.rows[rowIdx].day, bucket: bucket)
+    }
+}
+
+private struct AnalysisHeatmapSelectionOverlay: View {
+    let rows: [ETFBasketHeatmapReport.Row]
+    let selectedCell: ETFBasketAnalysisViewModel.HeatmapSelection?
+    let hoveredCell: ETFBasketAnalysisViewModel.HeatmapSelection?
+
+    private static let gutter: CGFloat = 62
+    private static let axisH: CGFloat = 16
+
+    var body: some View {
+        Canvas { context, size in
+            let rowCount = max(rows.count, 1)
+            let plotW = max(size.width - Self.gutter, 1)
+            let plotH = max(size.height - Self.axisH, 1)
+            let cellW = plotW / CGFloat(ETFBasketAnalysisEngine.bucketCount)
+            let cellH = plotH / CGFloat(rowCount)
+
+            func drawSelection(_ sel: ETFBasketAnalysisViewModel.HeatmapSelection, color: Color, lineWidth: CGFloat) {
+                guard let rowIdx = rows.firstIndex(where: { $0.day == sel.day }) else { return }
+                let x = Self.gutter + CGFloat(sel.bucket) * cellW
+                let y = CGFloat(rowIdx) * cellH
+                let rect = CGRect(
+                    x: x + 0.6,
+                    y: y + 0.8,
+                    width: max(cellW - 1.2, 1),
+                    height: max(cellH - 1.6, 1)
+                )
+                context.stroke(Path(rect), with: .color(color), lineWidth: lineWidth)
+            }
+
+            if let hoveredCell, hoveredCell != selectedCell {
+                drawSelection(hoveredCell, color: .primary.opacity(0.6), lineWidth: 1)
+            }
+            if let selectedCell {
+                drawSelection(selectedCell, color: .primary, lineWidth: 1.5)
+            }
+        }
+    }
+}
+
+private struct AnalysisHeatmapBaseCanvas: View, Equatable {
+    let report: ETFBasketHeatmapReport
+    let metric: ETFBasketHeatmapReport.Metric
+    let scheme: TickerColorScheme
+
+    private static let gutter: CGFloat = 62
+    private static let axisH: CGFloat = 16
+
+    var body: some View {
+        Canvas { context, size in
+            let rowCount = max(report.rows.count, 1)
+            let plotW = max(size.width - Self.gutter, 1)
+            let plotH = max(size.height - Self.axisH, 1)
+            let cellW = plotW / CGFloat(ETFBasketAnalysisEngine.bucketCount)
+            let cellH = plotH / CGFloat(rowCount)
+
+            for (rowIdx, row) in report.rows.enumerated() {
+                let y = CGFloat(rowIdx) * cellH
+                let shortDay = row.day.count >= 10 ? String(row.day.dropFirst(5)) : row.day
+                let dayLabel = row.isLive ? "\(shortDay)●" : shortDay
+                context.draw(
+                    context.resolve(
+                        Text(dayLabel)
+                            .font(.system(size: 8.5, weight: row.isLive ? .semibold : .regular, design: .monospaced))
+                            .foregroundColor(row.isLive ? SemanticColors.pulseBrandBlue : .secondary)
+                    ),
+                    at: CGPoint(x: Self.gutter - 6, y: y + cellH / 2),
+                    anchor: .trailing
+                )
+
+                for cell in row.cells {
+                    let x = Self.gutter + CGFloat(cell.bucket) * cellW
+                    let rect = CGRect(
+                        x: x + 0.6,
+                        y: y + 0.8,
+                        width: max(cellW - 1.2, 1),
+                        height: max(cellH - 1.6, 1)
+                    )
+                    context.fill(Path(rect), with: .color(cellColor(for: cell)))
+                }
+            }
+
+            // Lunch break divider between bucket 23 (11:30) and 24 (13:01)
+            let lunchX = Self.gutter + CGFloat(24) * cellW
+            var lunchLine = Path()
+            lunchLine.move(to: CGPoint(x: lunchX, y: 0))
+            lunchLine.addLine(to: CGPoint(x: lunchX, y: plotH))
+            context.stroke(lunchLine, with: .color(.secondary.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+
+            // Time axis labels
+            let ticks: [(Int, String, UnitPoint)] = [
+                (0, "09:30", .topLeading),
+                (12, "10:30", .top),
+                (24, "13:01", .top),
+                (36, "14:00", .top),
+                (47, "15:00", .topTrailing)
+            ]
+            for (bucket, label, anchor) in ticks {
+                let tx: CGFloat = {
+                    if bucket == 0 { return Self.gutter }
+                    if bucket == 47 { return size.width }
+                    return Self.gutter + (CGFloat(bucket) + 0.5) * cellW
+                }()
+                context.draw(
+                    context.resolve(Text(label).font(.system(size: 8.5, design: .monospaced)).foregroundColor(.secondary)),
+                    at: CGPoint(x: tx, y: plotH + 2),
+                    anchor: anchor
+                )
+            }
+        }
+    }
+
     private func cellColor(for cell: ETFBasketHeatmapReport.Cell) -> Color {
         guard cell.hasData else { return Color.primary.opacity(0.03) }
         switch metric {
@@ -792,15 +911,5 @@ struct AnalysisHeatmapCanvas: View {
             let base = net >= 0 ? SemanticColors.up(scheme: scheme) : SemanticColors.down(scheme: scheme)
             return base.opacity(0.10 + 0.80 * intensity)
         }
-    }
-
-    private func cellAt(_ point: CGPoint, size: CGSize) -> ETFBasketAnalysisViewModel.HeatmapSelection? {
-        guard !report.rows.isEmpty, point.x >= Self.gutter else { return nil }
-        let plotW = max(size.width - Self.gutter, 1)
-        let plotH = max(size.height - Self.axisH, 1)
-        guard point.y >= 0, point.y < plotH else { return nil }
-        let bucket = min(max(Int(((point.x - Self.gutter) / plotW) * CGFloat(ETFBasketAnalysisEngine.bucketCount)), 0), ETFBasketAnalysisEngine.bucketCount - 1)
-        let rowIdx = min(max(Int((point.y / plotH) * CGFloat(report.rows.count)), 0), report.rows.count - 1)
-        return ETFBasketAnalysisViewModel.HeatmapSelection(day: report.rows[rowIdx].day, bucket: bucket)
     }
 }

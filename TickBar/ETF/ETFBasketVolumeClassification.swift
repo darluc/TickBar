@@ -26,107 +26,202 @@ struct ETFBasketVolumeClassification: Equatable, Sendable {
         return coveredTurnover / referenceTurnover
     }
 
-    static func aggregate(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
-                          day: String, throughSlot: Int) -> ETFBasketVolumeClassification {
-        guard throughSlot >= 0 else { return ETFBasketVolumeClassification() }
-        let codes = Set(ETFDescriptor.basket.map(\.code))
+    struct ClassificationResult: Sendable {
+        let bands: ETFBasketVolumeClassification
+        let large: [Double?]
+        let medium: [Double?]
+        let small: [Double?]
+        let largeBuy: [Double?]
+        let largeSell: [Double?]
+        let netBuy: [Double?]
+    }
+
+    private struct SlotAcc {
+        var detailTurnover: Double = 0
+        var tradeCount: Int = 0
+        var large: Double = 0
+        var medium: Double = 0
+        var small: Double = 0
+        var largeBuy: Double = 0
+        var mediumBuy: Double = 0
+        var smallBuy: Double = 0
+        var largeSell: Double = 0
+        var mediumSell: Double = 0
+        var smallSell: Double = 0
+    }
+
+    private struct OutSlot {
+        var covered = false
+        var large: Double = 0
+        var medium: Double = 0
+        var small: Double = 0
+        var largeBuy: Double = 0
+        var largeSell: Double = 0
+        var netBuy: Double = 0
+    }
+
+    /// Single-pass flat-array classification across all 20 basket ETFs.
+    /// Computes basket summary (`basketThroughSlot`) and per-minute band + directional arrays
+    /// (`minuteThroughSlot`) in one pass without `Dictionary(grouping:)` allocations.
+    static func classifyAll(
+        minutes: [String: ETFMinuteSeries],
+        trades: [String: [StockVolumeTrade]],
+        day: String,
+        basketThroughSlot: Int,
+        minuteThroughSlot: Int
+    ) -> ClassificationResult {
+        let maxThrough = max(basketThroughSlot, minuteThroughSlot)
+        guard maxThrough >= 0 else {
+            return ClassificationResult(
+                bands: ETFBasketVolumeClassification(),
+                large: [], medium: [], small: [],
+                largeBuy: [], largeSell: [], netBuy: []
+            )
+        }
+
+        let minuteCount = max(0, minuteThroughSlot + 1)
         var out = ETFBasketVolumeClassification()
-        for code in codes {
-            guard let series = minutes[code], series.day == day else { continue }
-            let grouped = Dictionary(grouping: trades[code] ?? [], by: \.slot)
-            for slot in 0...throughSlot {
-                guard let total = series.amount[slot], total > 0 else { continue }
-                out.referenceTurnover += total
-                let records = grouped[slot] ?? []
-                let detailTurnover = records.reduce(0) { $0 + $1.estimatedAmount }
-                guard records.isEmpty == false, detailTurnover > 0,
-                      Self.matches(detailTurnover, total) else {
-                    if !records.isEmpty { out.inconsistentMinutes += 1 }
-                    continue
-                }
-                out.coveredTurnover += total
-                for trade in records {
-                    let bandIndex = trade.band.rawValue
-                    out.amounts[bandIndex] += trade.estimatedAmount
-                    if trade.side == 2 {
-                        out.buyAmounts[bandIndex] += trade.estimatedAmount
-                    } else if trade.side == 1 {
-                        out.sellAmounts[bandIndex] += trade.estimatedAmount
+        var outSlots = [OutSlot](repeating: OutSlot(), count: minuteCount)
+
+        let accCount = maxThrough + 1
+        var acc = [SlotAcc](repeating: SlotAcc(), count: accCount)
+
+        outSlots.withUnsafeMutableBufferPointer { outBuf in
+            acc.withUnsafeMutableBufferPointer { buf in
+                guard let ptr = buf.baseAddress else { return }
+                let outPtr = outBuf.baseAddress
+                for etf in ETFDescriptor.basket {
+                    let code = etf.code
+                    guard let series = minutes[code], series.day == day else { continue }
+                    if let codeTrades = trades[code], !codeTrades.isEmpty {
+                        codeTrades.withUnsafeBufferPointer { tBuf in
+                            guard var tp = tBuf.baseAddress else { return }
+                            let end = tp + tBuf.count
+                            while tp < end {
+                                let s = tp.pointee.slot
+                                if s >= 0 && s < accCount {
+                                    let amt = tp.pointee.estimatedAmount
+                                    let side = tp.pointee.side
+                                    ptr[s].detailTurnover += amt
+                                    ptr[s].tradeCount += 1
+                                    if amt >= 1_000_000 {
+                                        ptr[s].large += amt
+                                        if side == 2 { ptr[s].largeBuy += amt }
+                                        else if side == 1 { ptr[s].largeSell += amt }
+                                    } else if amt >= 100_000 {
+                                        ptr[s].medium += amt
+                                        if side == 2 { ptr[s].mediumBuy += amt }
+                                        else if side == 1 { ptr[s].mediumSell += amt }
+                                    } else {
+                                        ptr[s].small += amt
+                                        if side == 2 { ptr[s].smallBuy += amt }
+                                        else if side == 1 { ptr[s].smallSell += amt }
+                                    }
+                                }
+                                tp += 1
+                            }
+                        }
+                    }
+
+                    let limit = min(maxThrough, series.amount.count - 1)
+                    if limit >= 0 {
+                        for slot in 0...limit {
+                            let slotAcc = ptr[slot]
+                            if slotAcc.tradeCount > 0 { ptr[slot] = SlotAcc() }
+                            guard let total = series.amount[slot], total > 0 else { continue }
+                            if slot <= basketThroughSlot {
+                                out.referenceTurnover += total
+                            }
+                            guard slotAcc.tradeCount > 0, slotAcc.detailTurnover > 0,
+                                  matches(slotAcc.detailTurnover, total) else {
+                                if slot <= basketThroughSlot && slotAcc.tradeCount > 0 {
+                                    out.inconsistentMinutes += 1
+                                }
+                                continue
+                            }
+                            if slot <= basketThroughSlot {
+                                out.coveredTurnover += total
+                                out.amounts[0] += slotAcc.large
+                                out.amounts[1] += slotAcc.medium
+                                out.amounts[2] += slotAcc.small
+                                out.buyAmounts[0] += slotAcc.largeBuy
+                                out.buyAmounts[1] += slotAcc.mediumBuy
+                                out.buyAmounts[2] += slotAcc.smallBuy
+                                out.sellAmounts[0] += slotAcc.largeSell
+                                out.sellAmounts[1] += slotAcc.mediumSell
+                                out.sellAmounts[2] += slotAcc.smallSell
+                            }
+                            if slot <= minuteThroughSlot, let outPtr {
+                                outPtr[slot].covered = true
+                                outPtr[slot].large += slotAcc.large
+                                outPtr[slot].medium += slotAcc.medium
+                                outPtr[slot].small += slotAcc.small
+                                outPtr[slot].largeBuy += slotAcc.largeBuy
+                                outPtr[slot].largeSell += slotAcc.largeSell
+                                let slotNet = (slotAcc.largeBuy + slotAcc.mediumBuy + slotAcc.smallBuy)
+                                    - (slotAcc.largeSell + slotAcc.mediumSell + slotAcc.smallSell)
+                                outPtr[slot].netBuy += slotNet
+                            }
+                        }
+                    }
+                    if limit + 1 < accCount {
+                        for slot in (limit + 1)..<accCount where ptr[slot].tradeCount > 0 {
+                            ptr[slot] = SlotAcc()
+                        }
                     }
                 }
             }
         }
-        return out
+
+        var large = [Double?](repeating: nil, count: minuteCount)
+        var medium = [Double?](repeating: nil, count: minuteCount)
+        var small = [Double?](repeating: nil, count: minuteCount)
+        var largeBuy = [Double?](repeating: nil, count: minuteCount)
+        var largeSell = [Double?](repeating: nil, count: minuteCount)
+        var netBuy = [Double?](repeating: nil, count: minuteCount)
+        for i in 0..<minuteCount where outSlots[i].covered {
+            let s = outSlots[i]
+            large[i] = s.large
+            medium[i] = s.medium
+            small[i] = s.small
+            largeBuy[i] = s.largeBuy
+            largeSell[i] = s.largeSell
+            netBuy[i] = s.netBuy
+        }
+
+        return ClassificationResult(
+            bands: out,
+            large: large,
+            medium: medium,
+            small: small,
+            largeBuy: largeBuy,
+            largeSell: largeSell,
+            netBuy: netBuy
+        )
+    }
+
+    static func aggregate(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
+                          day: String, throughSlot: Int) -> ETFBasketVolumeClassification {
+        classifyAll(minutes: minutes, trades: trades, day: day,
+                    basketThroughSlot: throughSlot, minuteThroughSlot: -1).bands
     }
 
     /// Per-minute basket band amounts (yuan); `nil` when the minute is not detail-reconciled.
     static func minuteBandAmounts(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
                                   day: String, throughSlot: Int)
     -> (large: [Double?], medium: [Double?], small: [Double?]) {
-        guard throughSlot >= 0 else {
-            return ([], [], [])
-        }
-        var large = [Double?](repeating: nil, count: throughSlot + 1)
-        var medium = [Double?](repeating: nil, count: throughSlot + 1)
-        var small = [Double?](repeating: nil, count: throughSlot + 1)
-        for code in Set(ETFDescriptor.basket.map(\.code)) {
-            guard let series = minutes[code], series.day == day else { continue }
-            let grouped = Dictionary(grouping: trades[code] ?? [], by: \.slot)
-            for slot in 0...throughSlot {
-                guard let total = series.amount[slot], total > 0 else { continue }
-                let records = grouped[slot] ?? []
-                let detailTurnover = records.reduce(0) { $0 + $1.estimatedAmount }
-                guard !records.isEmpty, detailTurnover > 0, matches(detailTurnover, total) else { continue }
-                var l = 0.0, m = 0.0, s = 0.0
-                for trade in records {
-                    switch trade.band {
-                    case .large: l += trade.estimatedAmount
-                    case .medium: m += trade.estimatedAmount
-                    case .small: s += trade.estimatedAmount
-                    }
-                }
-                large[slot] = (large[slot] ?? 0) + l
-                medium[slot] = (medium[slot] ?? 0) + m
-                small[slot] = (small[slot] ?? 0) + s
-            }
-        }
-        return (large, medium, small)
+        let res = classifyAll(minutes: minutes, trades: trades, day: day,
+                              basketThroughSlot: -1, minuteThroughSlot: throughSlot)
+        return (res.large, res.medium, res.small)
     }
 
     /// Per-minute basket directional flows (yuan); `nil` when the minute is not detail-reconciled.
     static func minuteDirectionalAmounts(minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
                                          day: String, throughSlot: Int)
     -> (largeBuy: [Double?], largeSell: [Double?], netBuy: [Double?]) {
-        guard throughSlot >= 0 else {
-            return ([], [], [])
-        }
-        var largeBuy = [Double?](repeating: nil, count: throughSlot + 1)
-        var largeSell = [Double?](repeating: nil, count: throughSlot + 1)
-        var netBuy = [Double?](repeating: nil, count: throughSlot + 1)
-        for code in Set(ETFDescriptor.basket.map(\.code)) {
-            guard let series = minutes[code], series.day == day else { continue }
-            let grouped = Dictionary(grouping: trades[code] ?? [], by: \.slot)
-            for slot in 0...throughSlot {
-                guard let total = series.amount[slot], total > 0 else { continue }
-                let records = grouped[slot] ?? []
-                let detailTurnover = records.reduce(0) { $0 + $1.estimatedAmount }
-                guard !records.isEmpty, detailTurnover > 0, matches(detailTurnover, total) else { continue }
-                var lb = 0.0, ls = 0.0, net = 0.0
-                for trade in records {
-                    if trade.side == 2 {
-                        net += trade.estimatedAmount
-                        if trade.band == .large { lb += trade.estimatedAmount }
-                    } else if trade.side == 1 {
-                        net -= trade.estimatedAmount
-                        if trade.band == .large { ls += trade.estimatedAmount }
-                    }
-                }
-                largeBuy[slot] = (largeBuy[slot] ?? 0) + lb
-                largeSell[slot] = (largeSell[slot] ?? 0) + ls
-                netBuy[slot] = (netBuy[slot] ?? 0) + net
-            }
-        }
-        return (largeBuy, largeSell, netBuy)
+        let res = classifyAll(minutes: minutes, trades: trades, day: day,
+                              basketThroughSlot: -1, minuteThroughSlot: throughSlot)
+        return (res.largeBuy, res.largeSell, res.netBuy)
     }
 
     /// Per-minute basket large-record turnover (yuan); `nil` when the minute is not detail-reconciled.

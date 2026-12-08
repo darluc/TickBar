@@ -369,7 +369,7 @@ private struct MicroscopeTabView: View {
                 scheme: scheme,
                 activeSlot: vm.activeSlot,
                 isPinned: vm.hoverSlot == nil && vm.pinnedSlot != nil,
-                onHoverSlot: { vm.hoverSlot = $0 },
+                onHoverSlot: { vm.setHoverSlot($0) },
                 onTapSlot: { slot in
                     vm.pinnedSlot = (vm.pinnedSlot == slot) ? nil : slot
                 }
@@ -386,7 +386,7 @@ private struct MicroscopeTabView: View {
                 report: report,
                 activeSlot: vm.activeSlot,
                 isPinned: vm.hoverSlot == nil && vm.pinnedSlot != nil,
-                onHoverSlot: { vm.hoverSlot = $0 },
+                onHoverSlot: { vm.setHoverSlot($0) },
                 onTapSlot: { slot in
                     vm.pinnedSlot = (vm.pinnedSlot == slot) ? nil : slot
                 }
@@ -655,7 +655,7 @@ private struct MultiDayTabView: View {
             AnalysisMultiDayBarsCanvas(
                 rowsAsc: rowsAsc,
                 hoveredDay: hoveredDay,
-                onHoverDay: { hoveredDay = $0 },
+                onHoverDay: { day in if hoveredDay != day { hoveredDay = day } },
                 onTapDay: { vm.jumpToMicroscope(day: $0) }
             )
             .frame(height: 160)
@@ -850,7 +850,7 @@ private struct MultiDayTabView: View {
                 baselineCurve: baselineCurve,
                 colorForDay: colorMap,
                 hoverSlot: hoverOverlaySlot,
-                onHoverSlot: { hoverOverlaySlot = $0 }
+                onHoverSlot: { slot in if hoverOverlaySlot != slot { hoverOverlaySlot = slot } }
             )
             .frame(height: 155)
 
@@ -918,7 +918,7 @@ private struct HeatmapTabView: View {
                 scheme: scheme,
                 selectedCell: vm.selectedCell,
                 hoveredCell: vm.hoverCell,
-                onHoverCell: { vm.hoverCell = $0 },
+                onHoverCell: { vm.setHoverCell($0) },
                 onTapCell: { vm.selectedCell = $0 }
             )
             .frame(height: min(max(canvasHeight, 120), 420))

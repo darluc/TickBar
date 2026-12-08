@@ -224,8 +224,10 @@ struct StockVolumePanel: View {
                 .onContinuousHover { phase in
                     switch phase {
                     case .active(let point):
-                        selectedSlot = StockVolumeChart.slot(at: point.x, width: geo.size.width)
-                    case .ended: selectedSlot = nil
+                        let next = StockVolumeChart.slot(at: point.x, width: geo.size.width)
+                        if selectedSlot != next { selectedSlot = next }
+                    case .ended:
+                        if selectedSlot != nil { selectedSlot = nil }
                     }
                 }
             }

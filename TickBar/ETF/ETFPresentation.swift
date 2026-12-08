@@ -102,29 +102,30 @@ struct ETFDisplay: Equatable, Sendable {
 
         if !trades.isEmpty, out.liveSlot >= 0 {
             let through = out.liveSlot == ETFTime.lastSlot ? out.liveSlot : out.liveSlot - 1
-            let bands = ETFBasketVolumeClassification.aggregate(minutes: minutes, trades: trades,
-                                                                  day: day, throughSlot: through)
-            if bands.hasData { out.volumeBands = bands }
             let largeThrough = out.bars.count - 1
-            let perMinute = ETFBasketVolumeClassification.minuteBandAmounts(minutes: minutes, trades: trades,
-                                                                            day: day, throughSlot: largeThrough)
-            if out.bars.count == perMinute.large.count, perMinute.large.contains(where: { $0 != nil }) {
-                out.largeBars = perMinute.large
-                out.mediumBars = perMinute.medium
-                out.smallBars = perMinute.small
+            let classified = ETFBasketVolumeClassification.classifyAll(
+                minutes: minutes,
+                trades: trades,
+                day: day,
+                basketThroughSlot: through,
+                minuteThroughSlot: largeThrough
+            )
+            if classified.bands.hasData { out.volumeBands = classified.bands }
+            if out.bars.count == classified.large.count, classified.large.contains(where: { $0 != nil }) {
+                out.largeBars = classified.large
+                out.mediumBars = classified.medium
+                out.smallBars = classified.small
                 var running = 0.0
-                out.largeCumulative = perMinute.large.map { value in
+                out.largeCumulative = classified.large.map { value in
                     guard let value else { return nil }
                     running += value
                     return running
                 }
             }
-            let directional = ETFBasketVolumeClassification.minuteDirectionalAmounts(minutes: minutes, trades: trades,
-                                                                                     day: day, throughSlot: largeThrough)
-            if out.bars.count == directional.netBuy.count, directional.netBuy.contains(where: { $0 != nil }) {
-                out.largeBuyBars = directional.largeBuy
-                out.largeSellBars = directional.largeSell
-                out.totalNetBuyBars = directional.netBuy
+            if out.bars.count == classified.netBuy.count, classified.netBuy.contains(where: { $0 != nil }) {
+                out.largeBuyBars = classified.largeBuy
+                out.largeSellBars = classified.largeSell
+                out.totalNetBuyBars = classified.netBuy
             }
         }
 
@@ -285,7 +286,7 @@ actor ETFWorker: ETFRefreshing {
     private let volumeDetails: ETFVolumeDetailsService
     private let historyArchiver: ETFBasketHistoryArchiver?
     private var trades: [String: [StockVolumeTrade]] = [:]
-    private var detailRows: [String: [String]] = [:]
+    private var detailCaches: [String: StockVolumeDetailCache] = [:]
     private var detailRefreshSlot: [String: Int] = [:]
     private var tradesDay = ""
     private var quotes: [ETFQuote] = []
@@ -422,18 +423,18 @@ actor ETFWorker: ETFRefreshing {
         if let displayDay {
             if tradesDay != displayDay {
                 trades = [:]
-                detailRows = [:]
+                detailCaches = [:]
                 detailRefreshSlot = [:]
                 tradesDay = displayDay
             }
             let candidates = ETFDescriptor.basket.filter { etf in
                 guard let series = nextMinutes[etf.code], series.day == displayDay, series.lastSlot >= 0 else { return false }
-                if detailRows[etf.code] == nil { return true }
+                if detailCaches[etf.code] == nil { return true }
                 return series.lastSlot > (detailRefreshSlot[etf.code] ?? -1)
             }
-            let neverLoaded = candidates.filter { detailRows[$0.code] == nil }
+            let neverLoaded = candidates.filter { detailCaches[$0.code] == nil }
             let behind = candidates
-                .filter { detailRows[$0.code] != nil }
+                .filter { detailCaches[$0.code] != nil }
                 .sorted { (detailRefreshSlot[$0.code] ?? -1) < (detailRefreshSlot[$1.code] ?? -1) }
             let toFetch: [ETFDescriptor]
             if fullDetails {
@@ -444,25 +445,25 @@ actor ETFWorker: ETFRefreshing {
                 toFetch = Array(behind.prefix(Self.incrementalDetailBatch))
             }
             if !toFetch.isEmpty {
-                let detailSnapshot = detailRows
+                let cacheSnapshot = detailCaches
                 let minutesForDetails = nextMinutes
                 let volumeSvc = volumeDetails
-                let fetched = await concurrently(toFetch, limit: 3) { etf -> (String, [String]?, [StockVolumeTrade]?, Int?) in
+                let fetched = await concurrently(toFetch, limit: 3) { etf -> (String, StockVolumeDetailCache?, [StockVolumeTrade]?, Int?) in
                     let slot = minutesForDetails[etf.code]?.lastSlot
-                    let cachedRows = detailSnapshot[etf.code] ?? []
+                    let cached = cacheSnapshot[etf.code] ?? StockVolumeDetailCache()
                     let snapshot = await etfAttempt(source: "East Money", operation: "details \(etf.code)") {
-                        try await volumeSvc.details(code: etf.code, secid: etf.secid, merging: cachedRows)
+                        try await volumeSvc.details(code: etf.code, secid: etf.secid, cache: cached)
                     }
                     guard let snapshot else { return (etf.code, nil, nil, slot) }
-                    return (etf.code, snapshot.mergedRows, snapshot.trades, slot)
+                    return (etf.code, snapshot.cache, snapshot.trades, slot)
                 }
                 guard !Task.isCancelled else { return outcome }
-                for (code, rows, value, slot) in fetched {
+                for (code, updatedCache, value, slot) in fetched {
                     if let value, !value.isEmpty {
-                        if let rows, !rows.isEmpty { detailRows[code] = rows }
+                        if let updatedCache, !updatedCache.isEmpty { detailCaches[code] = updatedCache }
                         trades[code] = value
                         if let slot { detailRefreshSlot[code] = slot }
-                    } else if detailRows[code] == nil, trades[code] == nil {
+                    } else if detailCaches[code] == nil, trades[code] == nil {
                         outcome.failedVolumeDetails += 1
                     }
                 }

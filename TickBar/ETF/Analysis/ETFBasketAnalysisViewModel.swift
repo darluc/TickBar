@@ -26,15 +26,35 @@ final class ETFBasketAnalysisViewModel: ObservableObject {
     let holdingsMonitor: HoldingsMonitor
 
     @Published var selectedTab: AnalysisTab = .microscope
-    @Published var selectedDay = ""
+    @Published var selectedDay = "" {
+        didSet {
+            if oldValue != selectedDay { cachedSingleDayReport = nil }
+        }
+    }
     @Published var pinnedSlot: Int?
     @Published var hoverSlot: Int?
     @Published var intradayMode: IntradayChartMode = .composition
-    @Published var multiDayLimit = 30
-    @Published var shareAlignment: ETFBasketMultiDayReport.ShareAlignment = .nextDay
-    @Published var overlayDays: Set<String> = []
+    @Published var multiDayLimit = 30 {
+        didSet {
+            if oldValue != multiDayLimit { cachedMultiDayReport = nil }
+        }
+    }
+    @Published var shareAlignment: ETFBasketMultiDayReport.ShareAlignment = .nextDay {
+        didSet {
+            if oldValue != shareAlignment { cachedMultiDayReport = nil }
+        }
+    }
+    @Published var overlayDays: Set<String> = [] {
+        didSet {
+            if oldValue != overlayDays { cachedMultiDayReport = nil }
+        }
+    }
     @Published var includeBaselineInOverlay = true
-    @Published var overlayMetric: ETFBasketMultiDayReport.OverlayMetric = .largeCumulative
+    @Published var overlayMetric: ETFBasketMultiDayReport.OverlayMetric = .largeCumulative {
+        didSet {
+            if oldValue != overlayMetric { cachedMultiDayReport = nil }
+        }
+    }
     @Published var heatmapMetric: ETFBasketHeatmapReport.Metric = .largeAmount
     @Published var selectedCell: HeatmapSelection?
     @Published var hoverCell: HeatmapSelection?
@@ -43,6 +63,20 @@ final class ETFBasketAnalysisViewModel: ObservableObject {
     @Published private(set) var sessions: [ETFBasketAnalysisSession] = []
     @Published private(set) var historyEnabled = false
     @Published private(set) var loadingArchives = false
+
+    private var sessionsRevision: UInt64 = 0
+    private var snapshotsRevision: UInt64 = 0
+    private var cachedSingleDayReport: (sessionsRev: UInt64, day: String, report: ETFBasketSingleDayReport)?
+    private var cachedMultiDayReport: (
+        sessionsRev: UInt64,
+        snapshotsRev: UInt64,
+        alignment: ETFBasketMultiDayReport.ShareAlignment,
+        overlayDays: Set<String>,
+        overlayMetric: ETFBasketMultiDayReport.OverlayMetric,
+        limit: Int,
+        report: ETFBasketMultiDayReport
+    )?
+    private var cachedHeatmapReport: (sessionsRev: UInt64, report: ETFBasketHeatmapReport)?
 
     private var cancellables = Set<AnyCancellable>()
     private var historyObserver: NSObjectProtocol?
@@ -65,6 +99,8 @@ final class ETFBasketAnalysisViewModel: ObservableObject {
         holdingsMonitor.$snapshots
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
+                self?.snapshotsRevision &+= 1
+                self?.cachedMultiDayReport = nil
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
@@ -101,22 +137,54 @@ final class ETFBasketAnalysisViewModel: ObservableObject {
 
     var singleDayReport: ETFBasketSingleDayReport? {
         guard let session = activeSession else { return nil }
-        return ETFBasketAnalysisEngine.analyzeSingleDay(session: session)
+        if let cached = cachedSingleDayReport,
+           cached.sessionsRev == sessionsRevision,
+           cached.day == session.day {
+            return cached.report
+        }
+        let report = ETFBasketAnalysisEngine.analyzeSingleDay(session: session)
+        cachedSingleDayReport = (sessionsRevision, session.day, report)
+        return report
     }
 
     var multiDayReport: ETFBasketMultiDayReport {
-        ETFBasketAnalysisEngine.analyzeMultiDay(
+        let snapshots = holdingsMonitor.snapshots
+        if let cached = cachedMultiDayReport,
+           cached.sessionsRev == sessionsRevision,
+           cached.snapshotsRev == snapshotsRevision,
+           cached.alignment == shareAlignment,
+           cached.overlayDays == overlayDays,
+           cached.overlayMetric == overlayMetric,
+           cached.limit == multiDayLimit {
+            return cached.report
+        }
+        let report = ETFBasketAnalysisEngine.analyzeMultiDay(
             sessions: sessions,
-            shareSnapshots: holdingsMonitor.snapshots,
+            shareSnapshots: snapshots,
             alignment: shareAlignment,
             overlayDays: overlayDays,
             overlayMetric: overlayMetric,
             limit: multiDayLimit
         )
+        cachedMultiDayReport = (sessionsRevision, snapshotsRevision, shareAlignment, overlayDays, overlayMetric, multiDayLimit, report)
+        return report
     }
 
     var heatmapReport: ETFBasketHeatmapReport {
-        ETFBasketAnalysisEngine.analyzeHeatmap(sessions: sessions, limit: 20)
+        if let cached = cachedHeatmapReport, cached.sessionsRev == sessionsRevision {
+            return cached.report
+        }
+        let report = ETFBasketAnalysisEngine.analyzeHeatmap(sessions: sessions, limit: 20)
+        cachedHeatmapReport = (sessionsRevision, report)
+        return report
+    }
+
+    func setHoverSlot(_ slot: Int?) {
+        if hoverSlot != slot { hoverSlot = slot }
+    }
+
+    func setHoverCell(_ cell: HeatmapSelection?) {
+        if hoverCell != cell { hoverCell = cell }
     }
 
     var isRefreshing: Bool {
@@ -189,9 +257,32 @@ final class ETFBasketAnalysisViewModel: ObservableObject {
         selectedTab = .microscope
     }
 
+    func setSessionsForTesting(_ testSessions: [ETFBasketAnalysisSession]) {
+        sessions = testSessions
+        sessionsRevision &+= 1
+        cachedSingleDayReport = nil
+        cachedMultiDayReport = nil
+        cachedHeatmapReport = nil
+        if selectedDay.isEmpty || !testSessions.contains(where: { $0.day == selectedDay }) {
+            selectedDay = testSessions.first?.day ?? ""
+            pinnedSlot = nil
+        }
+        let validDays = Set(testSessions.map(\.day))
+        overlayDays = overlayDays.intersection(validDays)
+        if overlayDays.isEmpty {
+            overlayDays = Set(testSessions.prefix(3).map(\.day))
+        }
+    }
+
     private func rebuildSessions(live: ETFDisplay) {
         let merged = ETFBasketAnalysisSession.mergeSessions(live: live, archives: archives)
-        sessions = merged
+        if sessions != merged {
+            sessions = merged
+            sessionsRevision &+= 1
+            cachedSingleDayReport = nil
+            cachedMultiDayReport = nil
+            cachedHeatmapReport = nil
+        }
 
         if selectedDay.isEmpty || !merged.contains(where: { $0.day == selectedDay }) {
             selectedDay = merged.first?.day ?? ""

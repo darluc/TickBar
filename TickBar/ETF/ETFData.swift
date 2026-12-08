@@ -72,17 +72,25 @@ enum ETFTime {
     static func parse(_ stamp: Substring) -> (day: Substring, slot: Int)? {
         let u = stamp.utf8
         guard u.count == 16 else { return nil }
-        let b = Array(u)
-        guard b[4] == 45, b[7] == 45, b[10] == 32, b[13] == 58 else { return nil }
-        func digits(_ range: Range<Int>) -> Int? {
-            var n = 0
-            for i in range {
-                guard (48...57).contains(b[i]) else { return nil }
-                n = n * 10 + Int(b[i] - 48)
+        let parsed: (Int, Int)? = u.withContiguousStorageIfAvailable { b in
+            guard b[4] == 45, b[7] == 45, b[10] == 32, b[13] == 58 else { return nil }
+            let h1 = b[11] &- 48, h2 = b[12] &- 48
+            let m1 = b[14] &- 48, m2 = b[15] &- 48
+            guard h1 <= 9, h2 <= 9, m1 <= 9, m2 <= 9 else { return nil }
+            return (Int(h1) * 10 + Int(h2), Int(m1) * 10 + Int(m2))
+        } ?? {
+            var idx = u.startIndex
+            func byteAt(_ offset: Int) -> UInt8 {
+                let i = u.index(idx, offsetBy: offset)
+                return u[i]
             }
-            return n
-        }
-        guard let h = digits(11..<13), let m = digits(14..<16), let slot = slot(hour: h, minute: m) else { return nil }
+            guard byteAt(4) == 45, byteAt(7) == 45, byteAt(10) == 32, byteAt(13) == 58 else { return nil }
+            let h1 = byteAt(11) &- 48, h2 = byteAt(12) &- 48
+            let m1 = byteAt(14) &- 48, m2 = byteAt(15) &- 48
+            guard h1 <= 9, h2 <= 9, m1 <= 9, m2 <= 9 else { return nil }
+            return (Int(h1) * 10 + Int(h2), Int(m1) * 10 + Int(m2))
+        }()
+        guard let (h, m) = parsed, let slot = slot(hour: h, minute: m) else { return nil }
         return (stamp.prefix(10), slot)
     }
 

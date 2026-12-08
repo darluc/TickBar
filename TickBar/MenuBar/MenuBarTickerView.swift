@@ -43,11 +43,6 @@ extension MenuBarTickerView {
     }
 }
 
-extension TickerView: MenuBarTickerView {
-    func renderImage() -> NSImage { defaultRenderImage() }
-}
+extension TickerView: MenuBarTickerView {}
 
-extension CarouselTickerView: MenuBarTickerView {
-    func renderImage() -> NSImage { defaultRenderImage() }
-    func setPaused(_ paused: Bool) { /* hover 状态间接控制 */ }
-}
+extension CarouselTickerView: MenuBarTickerView {}

@@ -2,8 +2,17 @@ import Foundation
 
 /// Local basket history files + index.
 actor ETFBasketHistoryStore {
+    private struct CachedArchive {
+        let byteCount: Int
+        let finalizedAt: Date
+        let coverageRatio: Double
+        let archive: ETFBasketSessionArchive
+    }
+
     private let fm = FileManager.default
     private let baseDirectory: URL?
+    private var cachedIndex: ETFBasketHistoryIndex?
+    private var archiveCache: [String: CachedArchive] = [:]
 
     init(baseDirectory: URL? = nil) {
         self.baseDirectory = baseDirectory
@@ -29,12 +38,19 @@ actor ETFBasketHistoryStore {
     }
 
     func loadIndex() throws -> ETFBasketHistoryIndex {
+        if let cachedIndex {
+            return cachedIndex
+        }
         let url = try indexURL()
         guard fm.fileExists(atPath: url.path),
               let data = try? Data(contentsOf: url) else {
-            return ETFBasketHistoryIndex()
+            let empty = ETFBasketHistoryIndex()
+            cachedIndex = empty
+            return empty
         }
-        return try decoder.decode(ETFBasketHistoryIndex.self, from: data)
+        let decoded = try decoder.decode(ETFBasketHistoryIndex.self, from: data)
+        cachedIndex = decoded
+        return decoded
     }
 
     func saveIndex(_ index: ETFBasketHistoryIndex) throws {
@@ -42,6 +58,7 @@ actor ETFBasketHistoryStore {
         let url = try indexURL()
         let data = try encoder.encode(index)
         try data.write(to: url, options: .atomic)
+        cachedIndex = index
     }
 
     func save(_ archive: ETFBasketSessionArchive) throws -> ETFBasketHistoryIndexEntry {
@@ -61,6 +78,12 @@ actor ETFBasketHistoryStore {
         var index = try loadIndex()
         index.upsert(entry)
         try saveIndex(index)
+        archiveCache[archive.sessionDay] = CachedArchive(
+            byteCount: entry.byteCount,
+            finalizedAt: entry.finalizedAt,
+            coverageRatio: entry.coverageRatio,
+            archive: archive
+        )
         return entry
     }
 
@@ -80,6 +103,12 @@ actor ETFBasketHistoryStore {
         var index = try loadIndex()
         index.upsert(entry)
         try saveIndex(index)
+        archiveCache[sessionDay] = CachedArchive(
+            byteCount: entry.byteCount,
+            finalizedAt: entry.finalizedAt,
+            coverageRatio: entry.coverageRatio,
+            archive: archive
+        )
     }
 
     func load(day: String) throws -> ETFBasketSessionArchive {
@@ -87,9 +116,73 @@ actor ETFBasketHistoryStore {
         guard let row = index.days.first(where: { $0.sessionDay == day }) else {
             throw ETFBasketHistoryError.dayNotFound
         }
+        if let cached = archiveCache[day],
+           cached.byteCount == row.byteCount,
+           cached.finalizedAt == row.finalizedAt,
+           cached.coverageRatio == row.coverageRatio {
+            return cached.archive
+        }
         let url = try dayURL(row.fileName)
         let data = try Data(contentsOf: url)
-        return try ETFBasketHistoryCompression.decompress(data)
+        let archive = try ETFBasketHistoryCompression.decompress(data)
+        archiveCache[day] = CachedArchive(
+            byteCount: row.byteCount,
+            finalizedAt: row.finalizedAt,
+            coverageRatio: row.coverageRatio,
+            archive: archive
+        )
+        return archive
+    }
+
+    func loadAll() async throws -> [ETFBasketSessionArchive] {
+        let index = try loadIndex()
+        let sortedRows = index.days.sorted { $0.sessionDay < $1.sessionDay }
+        guard !sortedRows.isEmpty else { return [] }
+
+        var resultsByDay: [String: ETFBasketSessionArchive] = [:]
+        resultsByDay.reserveCapacity(sortedRows.count)
+        var missing: [(entry: ETFBasketHistoryIndexEntry, url: URL)] = []
+
+        for row in sortedRows {
+            if let cached = archiveCache[row.sessionDay],
+               cached.byteCount == row.byteCount,
+               cached.finalizedAt == row.finalizedAt,
+               cached.coverageRatio == row.coverageRatio {
+                resultsByDay[row.sessionDay] = cached.archive
+            } else {
+                missing.append((row, try dayURL(row.fileName)))
+            }
+        }
+
+        if !missing.isEmpty {
+            let decodedPairs = await withTaskGroup(of: (ETFBasketHistoryIndexEntry, ETFBasketSessionArchive)?.self) { group in
+                for item in missing {
+                    group.addTask {
+                        guard let data = try? Data(contentsOf: item.url),
+                              let archive = try? ETFBasketHistoryCompression.decompress(data) else {
+                            return nil
+                        }
+                        return (item.entry, archive)
+                    }
+                }
+                var loaded: [(ETFBasketHistoryIndexEntry, ETFBasketSessionArchive)] = []
+                for await pair in group {
+                    if let pair { loaded.append(pair) }
+                }
+                return loaded
+            }
+            for (row, archive) in decodedPairs {
+                archiveCache[row.sessionDay] = CachedArchive(
+                    byteCount: row.byteCount,
+                    finalizedAt: row.finalizedAt,
+                    coverageRatio: row.coverageRatio,
+                    archive: archive
+                )
+                resultsByDay[row.sessionDay] = archive
+            }
+        }
+
+        return sortedRows.compactMap { resultsByDay[$0.sessionDay] }
     }
 
     func dayBlob(for entry: ETFBasketHistoryIndexEntry) throws -> Data {
@@ -108,6 +201,7 @@ actor ETFBasketHistoryStore {
         let drop = index.days.count - count
         let removing = Set(index.days.prefix(drop).map(\.sessionDay))
         for day in removing {
+            archiveCache.removeValue(forKey: day)
             if let row = index.days.first(where: { $0.sessionDay == day }) {
                 let url = try dayURL(row.fileName)
                 try? fm.removeItem(at: url)
@@ -118,6 +212,8 @@ actor ETFBasketHistoryStore {
     }
 
     func deleteAllLocal() throws {
+        archiveCache.removeAll()
+        cachedIndex = nil
         let root = try resolvedLocalBase()
         if fm.fileExists(atPath: root.path) {
             try fm.removeItem(at: root)

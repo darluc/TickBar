@@ -61,14 +61,15 @@ struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
         guard throughSlot >= 0 else { return nil }
         let bars = basketMinuteTotals(minutes: minutes, day: day, throughSlot: throughSlot)
         guard !bars.isEmpty else { return nil }
-        let bands = ETFBasketVolumeClassification.aggregate(minutes: minutes, trades: trades,
-                                                            day: day, throughSlot: throughSlot)
-        let triple = ETFBasketVolumeClassification.minuteBandAmounts(minutes: minutes, trades: trades,
-                                                                       day: day, throughSlot: throughSlot)
-        guard triple.large.count == bars.count else { return nil }
-        let directional = ETFBasketVolumeClassification.minuteDirectionalAmounts(minutes: minutes, trades: trades,
-                                                                                 day: day, throughSlot: throughSlot)
-        let hasDir = directional.netBuy.contains { $0 != nil }
+        let classified = ETFBasketVolumeClassification.classifyAll(
+            minutes: minutes,
+            trades: trades,
+            day: day,
+            basketThroughSlot: throughSlot,
+            minuteThroughSlot: throughSlot
+        )
+        guard classified.large.count == bars.count else { return nil }
+        let hasDir = classified.netBuy.contains { $0 != nil }
         let indexSeries = minutes[ETFDescriptor.indexCode].flatMap { series -> [Double?]? in
             guard series.day == day else { return nil }
             let slice = Array(series.close.prefix(throughSlot + 1))
@@ -78,18 +79,18 @@ struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
         return ETFBasketSessionArchive(
             sessionDay: day,
             minuteTotal: bars.map { Optional.some($0) },
-            minuteLarge: triple.large,
-            minuteMedium: triple.medium,
-            minuteSmall: triple.small,
+            minuteLarge: classified.large,
+            minuteMedium: classified.medium,
+            minuteSmall: classified.small,
             dayTotal: dayTotal,
-            bandTotals: bands.amounts,
-            classification: bands,
+            bandTotals: classified.bands.amounts,
+            classification: classified.bands,
             finalizedAt: Date(),
-            minuteLargeBuy: hasDir ? directional.largeBuy : nil,
-            minuteLargeSell: hasDir ? directional.largeSell : nil,
-            minuteNetBuy: hasDir ? directional.netBuy : nil,
-            bandBuyTotals: bands.hasDirectionalData ? bands.buyAmounts : nil,
-            bandSellTotals: bands.hasDirectionalData ? bands.sellAmounts : nil,
+            minuteLargeBuy: hasDir ? classified.largeBuy : nil,
+            minuteLargeSell: hasDir ? classified.largeSell : nil,
+            minuteNetBuy: hasDir ? classified.netBuy : nil,
+            bandBuyTotals: classified.bands.hasDirectionalData ? classified.bands.buyAmounts : nil,
+            bandSellTotals: classified.bands.hasDirectionalData ? classified.bands.sellAmounts : nil,
             indexClose: indexSeries
         )
     }

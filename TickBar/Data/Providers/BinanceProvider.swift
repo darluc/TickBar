@@ -7,7 +7,26 @@ struct BinanceProvider: QuoteProvider {
     let supportedMarkets: Set<Market> = [.crypto]
     var supportsExtendedHours: Bool { true }
 
+    private actor KlineCache {
+        private struct Entry {
+            let timestamp: Date
+            let closes: [Double]
+        }
+        private var store: [String: Entry] = [:]
+        private let ttl: TimeInterval = 60
+
+        func get(_ pair: String, now: Date = Date()) -> [Double]? {
+            guard let entry = store[pair], now.timeIntervalSince(entry.timestamp) < ttl else { return nil }
+            return entry.closes
+        }
+
+        func set(_ pair: String, closes: [Double], now: Date = Date()) {
+            store[pair] = Entry(timestamp: now, closes: closes)
+        }
+    }
+
     let http: HTTPClient
+    private let klineCache = KlineCache()
 
     init(http: HTTPClient = BinanceProvider.makeHTTP()) {
         self.http = http
@@ -47,8 +66,9 @@ struct BinanceProvider: QuoteProvider {
             await withTaskGroup(of: (SymbolID, [Double]?).self) { group in
                 for (sym, q) in result {
                     let pair = normalizePair(sym.code)
+                    let livePrice = (q.price as NSDecimalNumber).doubleValue
                     group.addTask {
-                        (sym, await self.fetchKlines(pair))
+                        (sym, await self.fetchKlines(pair, livePrice: livePrice))
                     }
                 }
                 for await (sym, klines) in group {
@@ -150,19 +170,31 @@ struct BinanceProvider: QuoteProvider {
         return out
     }
 
-    /// 拉取 15m K线作为分时 Sparkline
-    private func fetchKlines(_ pair: String) async -> [Double]? {
+    /// 拉取 15m K线作为分时 Sparkline（60 秒缓存，命中时仅同步更新末点实时价）
+    private func fetchKlines(_ pair: String, livePrice: Double) async -> [Double]? {
+        if var cached = await klineCache.get(pair) {
+            if livePrice > 0, !cached.isEmpty {
+                cached[cached.count - 1] = livePrice
+            }
+            return cached
+        }
         let hosts = ["data-api.binance.vision", "api.binance.us"]
         for host in hosts {
             guard let url = URL(string: "https://\(host)/api/v3/klines?symbol=\(pair)&interval=15m&limit=30") else { continue }
             do {
                 let data = try await http.fetchData(url: url, timeout: 5)
                 guard let jsonArray = try? JSONSerialization.jsonObject(with: data) as? [[Any]] else { continue }
-                let closes: [Double] = jsonArray.compactMap { row in
+                var closes: [Double] = jsonArray.compactMap { row in
                     guard row.count > 4, let str = row[4] as? String else { return nil }
                     return Double(str)
                 }
-                if closes.count >= 2 { return closes }
+                if closes.count >= 2 {
+                    await klineCache.set(pair, closes: closes)
+                    if livePrice > 0 {
+                        closes[closes.count - 1] = livePrice
+                    }
+                    return closes
+                }
             } catch {
                 continue
             }

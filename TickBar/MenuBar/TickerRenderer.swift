@@ -15,16 +15,46 @@ struct TickerRenderer {
 
     /// 统一使用纯净单色 (macOS 状态栏白 #E6E8EB)
     private let textColor = NSColor(srgbRed: 0.902, green: 0.910, blue: 0.922, alpha: 1.0)
+    private let separatorAttr: NSAttributedString
+    private let codeAttr: [NSAttributedString.Key: Any]
+    private let valueAttr: [NSAttributedString.Key: Any]
+    private let extAttr: [NSAttributedString.Key: Any]
+
+    init(
+        scheme: TickerColorScheme = .mono,
+        font: NSFont = NSFont.menuBarFont(ofSize: 0),
+        showsQuoteCode: Bool = true,
+        showsQuoteName: Bool = false
+    ) {
+        self.scheme = scheme
+        self.font = font
+        self.showsQuoteCode = showsQuoteCode
+        self.showsQuoteName = showsQuoteName
+
+        let color = NSColor(srgbRed: 0.902, green: 0.910, blue: 0.922, alpha: 1.0)
+        self.separatorAttr = NSAttributedString(string: "  ·  ", attributes: [
+            .font: font,
+            .foregroundColor: color.withAlphaComponent(0.4)
+        ])
+        self.codeAttr = [
+            .font: NSFont.systemFont(ofSize: font.pointSize, weight: .semibold),
+            .foregroundColor: color
+        ]
+        let monoFont = NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular)
+        self.valueAttr = [
+            .font: monoFont,
+            .foregroundColor: color
+        ]
+        self.extAttr = [
+            .font: NSFont.systemFont(ofSize: font.pointSize - 1, weight: .medium),
+            .foregroundColor: color.withAlphaComponent(0.55)
+        ]
+    }
 
     func render(items: [TickerItem]) -> NSAttributedString {
         guard !items.isEmpty else { return NSAttributedString() }
 
         let out = NSMutableAttributedString()
-        let separatorAttr = NSAttributedString(string: "  ·  ", attributes: [
-            .font: font,
-            .foregroundColor: textColor.withAlphaComponent(0.4)
-        ])
-
         for (i, item) in items.enumerated() {
             if i > 0 { out.append(separatorAttr) }
             switch item {
@@ -36,19 +66,6 @@ struct TickerRenderer {
     }
 
     private func piece(for q: Quote) -> NSAttributedString {
-        let codeAttr: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: font.pointSize, weight: .semibold),
-            .foregroundColor: textColor
-        ]
-        let valueAttr: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular),
-            .foregroundColor: textColor
-        ]
-        let pctAttr: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular),
-            .foregroundColor: textColor
-        ]
-
         let display = displayCode(for: q.symbol)
         let priceStr = formatPrice(q.effectivePrice, for: q.symbol.market)
         let sign = q.effectiveChange >= 0 ? "+" : ""
@@ -65,12 +82,9 @@ struct TickerRenderer {
             s.append(NSAttributedString(string: display + " ", attributes: codeAttr))
         }
         s.append(NSAttributedString(string: priceStr + " ", attributes: valueAttr))
-        s.append(NSAttributedString(string: pctStr, attributes: pctAttr))
+        s.append(NSAttributedString(string: pctStr, attributes: valueAttr))
         if q.isExtended, let label = q.extendedSession?.label, !label.isEmpty {
-            s.append(NSAttributedString(string: " " + label, attributes: [
-                .font: NSFont.systemFont(ofSize: font.pointSize - 1, weight: .medium),
-                .foregroundColor: textColor.withAlphaComponent(0.55)
-            ]))
+            s.append(NSAttributedString(string: " " + label, attributes: extAttr))
         }
         return s
     }
@@ -85,8 +99,19 @@ struct TickerRenderer {
         }
     }
 
-    private func formatPrice(_ price: Decimal, for market: Market? = nil) -> String {
+    private static func cachedPriceFormatter(digits: Int) -> NumberFormatter {
+        let key = "TickBar.TickerPriceFmt.\(digits)"
+        if let existing = Thread.current.threadDictionary[key] as? NumberFormatter {
+            return existing
+        }
         let fmt = NumberFormatter()
+        fmt.minimumFractionDigits = digits
+        fmt.maximumFractionDigits = digits
+        Thread.current.threadDictionary[key] = fmt
+        return fmt
+    }
+
+    private func formatPrice(_ price: Decimal, for market: Market? = nil) -> String {
         let digits: Int
         if market == .kr {
             digits = 0
@@ -102,8 +127,7 @@ struct TickerRenderer {
         } else {
             digits = 2
         }
-        fmt.minimumFractionDigits = digits
-        fmt.maximumFractionDigits = digits
+        let fmt = Self.cachedPriceFormatter(digits: digits)
         return fmt.string(from: NSDecimalNumber(decimal: price)) ?? "\(price)"
     }
 }

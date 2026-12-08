@@ -86,6 +86,7 @@ enum LegacyDataMigration {
                 return .commit
             }
         }
+        SQLitePathEpoch.bump(path: current.path)
         // Backups remain available for manual recovery; the working copy is no longer needed.
         for suffix in ["", "-wal", "-shm"] {
             let path = working.path + suffix

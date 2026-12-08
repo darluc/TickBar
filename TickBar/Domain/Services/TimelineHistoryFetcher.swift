@@ -60,9 +60,7 @@ actor TimelineHistoryFetcher {
                   let rawList = innerData["data"] as? [String] else { return nil }
 
             let datePrefix = (innerData["date"] as? String) ?? ""
-            let dateFormatter = DateFormatter()
-            dateFormatter.dateFormat = "yyyyMMdd HHmm"
-            dateFormatter.timeZone = symbol.market.timeZone
+            let dateFormatter = Self.cachedDateFormatter(format: "yyyyMMdd HHmm", timeZone: symbol.market.timeZone)
 
             var rawPrices: [Double] = []
             var rawDates: [Date] = []
@@ -146,9 +144,7 @@ actor TimelineHistoryFetcher {
                   let dataDict = json["data"] as? [String: Any],
                   let trends = dataDict["trends"] as? [String] else { return nil }
 
-            let dateFormatter = DateFormatter()
-            dateFormatter.dateFormat = "yyyy-MM-dd HH:mm"
-            dateFormatter.timeZone = symbol.market.timeZone
+            let dateFormatter = Self.cachedDateFormatter(format: "yyyy-MM-dd HH:mm", timeZone: symbol.market.timeZone)
 
             var rawPrices: [Double] = []
             var rawDates: [Date] = []
@@ -169,6 +165,19 @@ actor TimelineHistoryFetcher {
         } catch {
             return nil
         }
+    }
+
+    private static func cachedDateFormatter(format: String, timeZone: TimeZone) -> DateFormatter {
+        let key = "TickBar.TimelineFmt.\(format).\(timeZone.identifier)"
+        if let cached = Thread.current.threadDictionary[key] as? DateFormatter {
+            return cached
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = format
+        f.timeZone = timeZone
+        Thread.current.threadDictionary[key] = f
+        return f
     }
 
     // MARK: - LTTB (Largest-Triangle-Three-Buckets) 降采样，保留分时关键波峰与波谷

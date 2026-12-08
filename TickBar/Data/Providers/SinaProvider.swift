@@ -40,10 +40,18 @@ struct SinaProvider: QuoteProvider {
         let symbolMap = Dictionary(symbols.map { ($0.code.uppercased(), $0) }, uniquingKeysWith: { first, _ in first })
         var result: [SymbolID: Quote] = [:]
         let currentSession = clock.usExtendedSession(at: now)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = Market.us.timeZone
-        formatter.dateFormat = "MMM dd hh:mma zzz yyyy"
+        let key = "TickBar.SinaDateFmt"
+        let formatter: DateFormatter
+        if let cached = Thread.current.threadDictionary[key] as? DateFormatter {
+            formatter = cached
+        } else {
+            let created = DateFormatter()
+            created.locale = Locale(identifier: "en_US_POSIX")
+            created.timeZone = Market.us.timeZone
+            created.dateFormat = "MMM dd hh:mma zzz yyyy"
+            Thread.current.threadDictionary[key] = created
+            formatter = created
+        }
 
         for line in text.split(separator: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)

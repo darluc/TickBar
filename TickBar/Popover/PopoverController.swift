@@ -45,8 +45,6 @@ final class PopoverController {
         popover.contentSize = NSSize(width: popoverWidth, height: popoverHeight)
         self.popover = popover
 
-        updatePopoverContent()
-
         didCloseObserver = NotificationCenter.default.addObserver(
             forName: NSPopover.didCloseNotification,
             object: popover,
@@ -123,6 +121,9 @@ final class PopoverController {
         if !PinnedWindowController.shared.isPinned {
             refresher.setPopoverOpen(false)
         }
+        if !popover.isShown {
+            popover.contentViewController = nil
+        }
         onClose?()
     }
 
@@ -136,6 +137,9 @@ final class PopoverController {
             return
         }
 
+        if popover.contentViewController == nil {
+            updatePopoverContent()
+        }
         refresher.setPopoverOpen(true)
         refresher.refreshNow()
         container.etfMonitor.setVisible(.popover, true)

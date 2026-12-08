@@ -91,9 +91,18 @@ struct TencentProvider: QuoteProvider {
 
     private func parseTencentTime(_ s: String?) -> Date? {
         guard let s = s, s.count >= 14 else { return nil }
-        let fmt = DateFormatter()
-        fmt.dateFormat = "yyyyMMddHHmmss"
-        fmt.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        let key = "TickBar.TencentDateFmt"
+        let fmt: DateFormatter
+        if let cached = Thread.current.threadDictionary[key] as? DateFormatter {
+            fmt = cached
+        } else {
+            let created = DateFormatter()
+            created.locale = Locale(identifier: "en_US_POSIX")
+            created.dateFormat = "yyyyMMddHHmmss"
+            created.timeZone = TimeZone(identifier: "Asia/Shanghai")
+            Thread.current.threadDictionary[key] = created
+            fmt = created
+        }
         return fmt.date(from: String(s.prefix(14)))
     }
 }

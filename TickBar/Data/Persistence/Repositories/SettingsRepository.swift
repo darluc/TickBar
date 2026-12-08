@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import os
 
 private struct SettingRecord: Codable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "appSetting"
@@ -7,29 +8,148 @@ private struct SettingRecord: Codable, FetchableRecord, PersistableRecord {
     var value: String
 }
 
+private final class SettingsCacheBox {
+    let epochCell: SQLitePathEpoch.Cell
+    let state = OSAllocatedUnfairLock<(entries: [String: String]?, epoch: UInt64)>(initialState: (nil, 0))
+
+    init(epochCell: SQLitePathEpoch.Cell) {
+        self.epochCell = epochCell
+    }
+}
+
+/// Canonical DB path epoch tracker so out-of-band DB mutations (e.g. LegacyDataMigration)
+/// invalidate in-memory repository caches on open DatabasePools.
+enum SQLitePathEpoch {
+    final class Cell: @unchecked Sendable {
+        private let raw = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+
+        var current: UInt64 {
+            raw.withLock { $0 }
+        }
+
+        @discardableResult
+        func bump() -> UInt64 {
+            raw.withLock { val in
+                val &+= 1
+                return val
+            }
+        }
+    }
+
+    private static let lock = NSLock()
+    private static var cells: [String: Cell] = [:]
+    private static var canonicalPaths: [String: String] = [:]
+
+    static func cell(for path: String) -> Cell {
+        lock.lock()
+        let key: String
+        if let existing = canonicalPaths[path] {
+            key = existing
+        } else {
+            let resolved = URL(fileURLWithPath: path).standardizedFileURL.path
+            canonicalPaths[path] = resolved
+            key = resolved
+        }
+        if let existingCell = cells[key] {
+            lock.unlock()
+            return existingCell
+        }
+        let created = Cell()
+        cells[key] = created
+        lock.unlock()
+        return created
+    }
+
+    static func current(for path: String) -> UInt64 {
+        cell(for: path).current
+    }
+
+    @discardableResult
+    static func bump(path: String) -> UInt64 {
+        cell(for: path).bump()
+    }
+}
+
 /// 简易 key-value 设置 + 类型化访问器。
 struct SettingsRepository {
     let dbPool: DatabasePool
+    private let box: SettingsCacheBox
+
+    private static let cacheLock = NSLock()
+    private static let cacheTable = NSMapTable<DatabasePool, SettingsCacheBox>.weakToStrongObjects()
+
+    init(dbPool: DatabasePool) {
+        self.dbPool = dbPool
+        self.box = Self.sharedBox(for: dbPool)
+    }
+
+    private static func sharedBox(for dbPool: DatabasePool) -> SettingsCacheBox {
+        cacheLock.lock()
+        if let existing = cacheTable.object(forKey: dbPool) {
+            cacheLock.unlock()
+            return existing
+        }
+        let created = SettingsCacheBox(epochCell: SQLitePathEpoch.cell(for: dbPool.path))
+        cacheTable.setObject(created, forKey: dbPool)
+        cacheLock.unlock()
+        return created
+    }
+
+    private func loadAllCached() throws -> [String: String] {
+        let currentEpoch = box.epochCell.current
+        if let hit = box.state.withLock({ state -> [String: String]? in
+            guard let cached = state.entries, state.epoch == currentEpoch else { return nil }
+            return cached
+        }) {
+            return hit
+        }
+
+        let loaded = try dbPool.read { db in
+            try SettingRecord.fetchAll(db).reduce(into: [String: String]()) { acc, r in
+                acc[r.key] = r.value
+            }
+        }
+        let postEpoch = box.epochCell.current
+        return box.state.withLock { state in
+            if state.entries == nil || state.epoch != postEpoch {
+                state.entries = loaded
+                state.epoch = postEpoch
+            }
+            return state.entries ?? loaded
+        }
+    }
 
     func string(_ key: String) -> String? {
-        try? dbPool.read { db in
-            try SettingRecord.fetchOne(db, key: key)?.value
+        let currentEpoch = box.epochCell.current
+        let hit: (found: Bool, value: String?) = box.state.withLock { state in
+            guard let cached = state.entries, state.epoch == currentEpoch else {
+                return (false, nil)
+            }
+            return (true, cached[key])
         }
+        if hit.found {
+            return hit.value
+        }
+
+        return (try? loadAllCached())?[key]
     }
 
     func set(_ key: String, _ value: String) throws {
         try dbPool.write { db in
             try SettingRecord(key: key, value: value).save(db)
         }
+        let nextEpoch = box.epochCell.bump()
+        box.state.withLock { state in
+            if state.entries != nil {
+                state.entries?[key] = value
+                state.epoch = nextEpoch
+            }
+        }
     }
 
     /// 导出/备份用:返回所有 key-value。
     func allEntries() throws -> [String: String] {
-        try dbPool.read { db in
-            try SettingRecord.fetchAll(db).reduce(into: [String: String]()) { acc, r in
-                acc[r.key] = r.value
-            }
-        }
+        try loadAllCached()
     }
 
     /// 批量写入(导入用)。
@@ -39,6 +159,11 @@ struct SettingsRepository {
             for (k, v) in entries {
                 try SettingRecord(key: k, value: v).insert(db)
             }
+        }
+        let nextEpoch = box.epochCell.bump()
+        box.state.withLock { state in
+            state.entries = entries
+            state.epoch = nextEpoch
         }
     }
 

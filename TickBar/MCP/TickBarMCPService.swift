@@ -60,8 +60,13 @@ final class TickBarMCPService {
             httpServer = server
             isRunning = true
             Log.app.info("MCP listening on \(TickBarMCPConfig.endpointURL, privacy: .public)")
-            while !Task.isCancelled {
-                try await Task.sleep(nanoseconds: 1_000_000_000)
+            let waiter = CancellationWaiter()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    waiter.install(continuation)
+                }
+            } onCancel: {
+                waiter.cancel()
             }
         } catch {
             lastError = String(describing: error)
@@ -111,5 +116,31 @@ enum TickBarMCPHTTPPolicy {
         guard contentType == "application/json" else { return false }
         let accept = request.header("Accept") ?? ""
         return accept.contains("application/json")
+    }
+}
+
+private final class CancellationWaiter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var cancelled = false
+
+    func install(_ continuation: CheckedContinuation<Void, Never>) {
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            continuation.resume()
+        } else {
+            self.continuation = continuation
+            lock.unlock()
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let cont = continuation
+        continuation = nil
+        lock.unlock()
+        cont?.resume()
     }
 }

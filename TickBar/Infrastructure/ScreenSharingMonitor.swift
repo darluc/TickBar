@@ -58,6 +58,18 @@ final class ScreenSharingMonitor {
 
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
+    private var screensAsleep: Bool = false
+
+    private static let knownOwnerNamesLower: Set<String> = [
+        "zoom.us", "zoom", "microsoft teams", "microsoft teams (work or school)",
+        "腾讯会议", "wemeet", "钉钉", "dingtalk", "飞书", "lark",
+        "slack", "webex", "discord", "google meet", "quicktime player",
+        "screenshot", "screencapture", "screencaptureui"
+    ]
+
+    private static let knownExecutableNames: Set<String> = [
+        "screencapture", "screencaptureui", "ScreenSharing", "replayd"
+    ]
 
     func start() {
         diag("monitor start")
@@ -78,6 +90,21 @@ final class ScreenSharingMonitor {
         ) { [weak self] _ in
             Task { @MainActor in self?.evaluate() }
         })
+        observers.append(center.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.screensAsleep = true }
+        })
+        observers.append(center.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.screensAsleep = false
+                self?.evaluate()
+            }
+        })
         evaluate()
     }
 
@@ -89,6 +116,7 @@ final class ScreenSharingMonitor {
     }
 
     private func evaluate() {
+        guard !screensAsleep else { return }
         let result = detectWithReason()
         if result.isSharing != isSharing {
             isSharing = result.isSharing
@@ -103,6 +131,10 @@ final class ScreenSharingMonitor {
     }
 
     private func detectWithReason() -> Detection {
+        // 先在进程内检查是否有候选共享/录屏进程，没有则直接跳过昂贵的 CGWindowListCopyWindowInfo IPC。
+        guard hasSharingCandidateProcess() else {
+            return Detection(isSharing: false, reason: "no sharing candidate running")
+        }
         // 只走窗口扫描:精确,无误报。
         // 进程兜底已移除(只要 Slack/Zoom 在跑就触发,误报太多)。
         // 用户希望最可靠的方式:⌘⌃M 手动切换隐私模式。
@@ -110,6 +142,21 @@ final class ScreenSharingMonitor {
             return Detection(isSharing: true, reason: "window owner=\(owner) name=\(windowName ?? "<nil>")")
         }
         return Detection(isSharing: false, reason: "no sharing window detected")
+    }
+
+    private func hasSharingCandidateProcess() -> Bool {
+        for app in NSWorkspace.shared.runningApplications {
+            if let bid = app.bundleIdentifier, Self.knownSharingApps.contains(bid) {
+                return true
+            }
+            if let name = app.localizedName?.lowercased(), Self.knownOwnerNamesLower.contains(name) {
+                return true
+            }
+            if let exec = app.executableURL?.lastPathComponent, Self.knownExecutableNames.contains(exec) {
+                return true
+            }
+        }
+        return false
     }
 
     private func knownAppsRunning() -> [NSRunningApplication] {

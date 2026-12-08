@@ -95,8 +95,7 @@ struct Quote: Equatable, Codable, Sendable {
               points.count == timestamps.count,
               timestamps.count >= 2 else { return [] }
 
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = symbol.market.timeZone
+        let calendar = MarketClock.gregorianCalendar(for: symbol.market.timeZone)
         return (1..<timestamps.count).filter {
             !calendar.isDate(timestamps[$0 - 1], inSameDayAs: timestamps[$0])
         }

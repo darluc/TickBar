@@ -53,6 +53,7 @@ final class StatusItemController {
         configure()
         popoverController.onClose = { [weak self] in
             self?.unlockPopoverLength()
+            self?.updateHoverState()
         }
         applyPrefs()
         bind()
@@ -105,7 +106,8 @@ final class StatusItemController {
         currentMode = mode
     }
 
-    private var mouseMovedMonitors: [Any] = []
+    private var hoverTracker: ButtonHoverTracker?
+    private var trackingArea: NSTrackingArea?
 
     private func configure() {
         guard let button = statusItem.button else { return }
@@ -119,15 +121,29 @@ final class StatusItemController {
     }
 
     private func startHoverTracking() {
-        let onMove: (NSEvent) -> Void = { [weak self] _ in self?.updateHoverState() }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved], handler: onMove) {
-            mouseMovedMonitors.append(global)
+        guard let button = statusItem.button else { return }
+        if let existing = trackingArea {
+            button.removeTrackingArea(existing)
+            trackingArea = nil
         }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved], handler: { [weak self] event in
-            self?.updateHoverState()
-            return event
-        }) {
-            mouseMovedMonitors.append(local)
+        let tracker = ButtonHoverTracker { [weak self] hovering in
+            self?.setHoverState(hovering)
+        }
+        hoverTracker = tracker
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: tracker,
+            userInfo: nil
+        )
+        button.addTrackingArea(area)
+        trackingArea = area
+        updateHoverState()
+    }
+
+    private func setHoverState(_ isHovering: Bool) {
+        if tickerView.hovered != isHovering {
+            tickerView.hovered = isHovering
         }
     }
 
@@ -135,13 +151,13 @@ final class StatusItemController {
         guard let button = statusItem.button, let window = button.window else { return }
         let rectOnScreen = window.convertToScreen(button.convert(button.bounds, to: nil))
         let isHovering = rectOnScreen.contains(NSEvent.mouseLocation)
-        if tickerView.hovered != isHovering {
-            tickerView.hovered = isHovering
-        }
+        setHoverState(isHovering)
     }
 
     deinit {
-        mouseMovedMonitors.forEach { NSEvent.removeMonitor($0) }
+        if let button = statusItem.button, let area = trackingArea {
+            button.removeTrackingArea(area)
+        }
     }
 
     private func wireUpTickerView() {
@@ -156,7 +172,10 @@ final class StatusItemController {
         let image = tickerView.renderImage()
         button.image = image
         button.imagePosition = .imageOnly
-        statusItem.length = lockedPopoverLength ?? tickerView.totalWidth
+        let targetLength = lockedPopoverLength ?? tickerView.totalWidth
+        if abs(statusItem.length - targetLength) > 0.5 {
+            statusItem.length = targetLength
+        }
     }
 
     private func lockPopoverLength() {
@@ -171,8 +190,8 @@ final class StatusItemController {
         refreshButtonImage()
     }
 
-    private func render(quotes: [SymbolID: Quote]) {
-        let items = buildTickerItems(quotes: quotes)
+    private func render(quotes: [SymbolID: Quote], watchlist: [WatchItem]) {
+        let items = buildTickerItems(quotes: quotes, watchlist: watchlist)
         switch currentMode {
         case .scroll, .scrollNoCode:
             guard let view = tickerView as? TickerView else { return }
@@ -185,7 +204,10 @@ final class StatusItemController {
             }
             view.update(items: slots)
         }
-        statusItem.length = lockedPopoverLength ?? tickerView.totalWidth
+        let targetLength = lockedPopoverLength ?? tickerView.totalWidth
+        if abs(statusItem.length - targetLength) > 0.5 {
+            statusItem.length = targetLength
+        }
     }
 
     private func buildContextMenu() {
@@ -224,20 +246,19 @@ final class StatusItemController {
     }
 
     private func applyQuotes(_ quotes: [SymbolID: Quote]) {
-        updatePauseState()
-        render(quotes: quotes)
+        let watchlist = (try? DependencyContainer.shared?.watchlistRepo.all()) ?? []
+        updatePauseState(watchlist: watchlist)
+        render(quotes: quotes, watchlist: watchlist)
     }
 
-    private func updatePauseState() {
-        let watchlist = (try? DependencyContainer.shared?.watchlistRepo.all()) ?? []
+    private func updatePauseState(watchlist: [WatchItem]) {
         let markets = Set(watchlist.map(\.symbol.market))
         let shouldPause = prefs.pauseWhenClosed && !clock.anyQuoteActive(markets: markets)
         tickerView.setPaused(shouldPause)
     }
 
-    private func buildTickerItems(quotes: [SymbolID: Quote]) -> [TickerItem] {
+    private func buildTickerItems(quotes: [SymbolID: Quote], watchlist: [WatchItem]) -> [TickerItem] {
         var items: [TickerItem] = []
-        let watchlist = (try? DependencyContainer.shared?.watchlistRepo.all()) ?? []
         for w in watchlist where w.inTicker {
             if let q = quotes[w.symbol] {
                 items.append(.quote(q))
@@ -314,5 +335,26 @@ final class StatusItemController {
 
     @objc private func quit() {
         NSApp.terminate(nil)
+    }
+}
+
+private final class ButtonHoverTracker: NSResponder {
+    private let onHoverChange: (Bool) -> Void
+
+    init(onHoverChange: @escaping (Bool) -> Void) {
+        self.onHoverChange = onHoverChange
+        super.init()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChange(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHoverChange(false)
     }
 }

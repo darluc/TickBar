@@ -89,24 +89,30 @@ actor ProviderOrchestrator: QuoteProvider {
         var combined: [SymbolID: Quote] = [:]
         var lastError: Error?
 
-        for (market, marketSymbols) in byMarket {
-            do {
-                var result: [SymbolID: Quote]
-                do {
-                    result = try await fetchForMarket(market, symbols: marketSymbols)
-                } catch {
-                    // 主源失败不应阻止独立的美股扩展报价源。
-                    guard market == .us else { throw error }
-                    lastError = error
-                    result = [:]
+        if byMarket.count <= 1 {
+            if let (market, marketSymbols) = byMarket.first {
+                let (result, err) = await fetchMarketBucket(market, symbols: marketSymbols)
+                if let err { lastError = err }
+                combined = result
+            }
+        } else {
+            var perMarket: [Market: [SymbolID: Quote]] = [:]
+            await withTaskGroup(of: (Market, [SymbolID: Quote], Error?).self) { group in
+                for (market, marketSymbols) in byMarket {
+                    group.addTask {
+                        let (result, err) = await self.fetchMarketBucket(market, symbols: marketSymbols)
+                        return (market, result, err)
+                    }
                 }
-                if market == .us {
-                    result = await overlayUSExtended(result, symbols: marketSymbols)
+                for await (market, result, err) in group {
+                    if let err { lastError = err }
+                    if !result.isEmpty { perMarket[market] = result }
                 }
-                combined.merge(result, uniquingKeysWith: { _, new in new })
-            } catch {
-                lastError = error
-                Log.quote.warning("market \(market.rawValue, privacy: .public) all providers failed: \(String(describing: error), privacy: .public)")
+            }
+            for market in Market.allCases {
+                if let res = perMarket[market] {
+                    combined.merge(res, uniquingKeysWith: { _, new in new })
+                }
             }
         }
 
@@ -114,6 +120,28 @@ actor ProviderOrchestrator: QuoteProvider {
             throw lastError
         }
         return combined
+    }
+
+    private func fetchMarketBucket(_ market: Market, symbols: [SymbolID]) async -> ([SymbolID: Quote], Error?) {
+        var bucketError: Error?
+        do {
+            var result: [SymbolID: Quote]
+            do {
+                result = try await fetchForMarket(market, symbols: symbols)
+            } catch {
+                // 主源失败不应阻止独立的美股扩展报价源。
+                guard market == .us else { throw error }
+                bucketError = error
+                result = [:]
+            }
+            if market == .us {
+                result = await overlayUSExtended(result, symbols: symbols)
+            }
+            return (result, bucketError)
+        } catch {
+            Log.quote.warning("market \(market.rawValue, privacy: .public) all providers failed: \(String(describing: error), privacy: .public)")
+            return ([:], error)
+        }
     }
 
     private func fetchForMarket(_ market: Market, symbols: [SymbolID]) async throws -> [SymbolID: Quote] {

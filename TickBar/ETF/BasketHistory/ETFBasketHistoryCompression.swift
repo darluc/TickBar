@@ -4,10 +4,30 @@ import Foundation
 enum ETFBasketHistoryCompression {
     private static let magic = Data("TBH1".utf8)
 
-    static func compress(_ archive: ETFBasketSessionArchive) throws -> Data {
+    private static func cachedEncoder() -> JSONEncoder {
+        let key = "TickBar.ArchiveEncoder"
+        if let existing = Thread.current.threadDictionary[key] as? JSONEncoder {
+            return existing
+        }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        let json = try encoder.encode(archive)
+        Thread.current.threadDictionary[key] = encoder
+        return encoder
+    }
+
+    private static func cachedDecoder() -> JSONDecoder {
+        let key = "TickBar.ArchiveDecoder"
+        if let existing = Thread.current.threadDictionary[key] as? JSONDecoder {
+            return existing
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        Thread.current.threadDictionary[key] = decoder
+        return decoder
+    }
+
+    static func compress(_ archive: ETFBasketSessionArchive) throws -> Data {
+        let json = try cachedEncoder().encode(archive)
         let bufferSize = max(json.count + json.count / 16 + 64, 64)
         var out = Data(count: bufferSize)
         let written = json.withUnsafeBytes { src -> Int in
@@ -39,15 +59,13 @@ enum ETFBasketHistoryCompression {
                     return compression_decode_buffer(dstBase, capacity, srcBase, payload.count, nil, COMPRESSION_LZFSE)
                 }
             }
-            if decoded > 0 { break }
+            if decoded > 0 && decoded < capacity { break }
             capacity *= 2
             if capacity > 8 * 1024 * 1024 { throw ETFBasketHistoryError.compressionFailed }
             buffer = Data(count: capacity)
         }
         buffer.count = decoded
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(ETFBasketSessionArchive.self, from: buffer)
+        return try cachedDecoder().decode(ETFBasketSessionArchive.self, from: buffer)
     }
 }
 

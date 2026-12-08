@@ -80,6 +80,21 @@ struct QuoteCacheRepository {
         }
     }
 
+    /// 异步批量写入（在 GRDB 后台写队列执行，不阻塞主线程）。
+    func upsertManyAsync(_ quotes: [SymbolID: Quote]) {
+        guard !quotes.isEmpty else { return }
+        let records = quotes.values.map { QuoteCacheRecord.from($0) }
+        dbPool.asyncWrite({ db in
+            for record in records {
+                try record.save(db)
+            }
+        }, completion: { _, result in
+            if case .failure(let error) = result {
+                Log.db.warning("quoteCache upsert failed: \(String(describing: error), privacy: .public)")
+            }
+        })
+    }
+
     /// 清空缓存
     func deleteAll() {
         try? dbPool.write { db in

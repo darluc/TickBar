@@ -476,7 +476,7 @@ private struct CleanWatchRow: View {
                     }
                 }
                 .lineLimit(1)
-            } else if q.symbol.market == .us, MarketClock().usExtendedSession() != nil {
+            } else if q.symbol.market == .us, MarketClock.shared.usExtendedSession() != nil {
                 Text(L("quote.extended.unavailable", comment: ""))
                     .font(.system(size: 9.5))
                     .foregroundColor(.secondary)
@@ -650,12 +650,11 @@ final class OptionKeyMonitor: ObservableObject {
     private var localFlagsMonitor: Any?
     private var globalFlagsMonitor: Any?
     private var localKeyDownMonitor: Any?
+    private var lastOptionFlag: Bool = NSEvent.modifierFlags.contains(.option)
 
     var onNumberKeyDown: ((Int) -> Void)?
 
-    init() {
-        start()
-    }
+    init() {}
 
     deinit {
         stop()
@@ -707,6 +706,8 @@ final class OptionKeyMonitor: ObservableObject {
 
     private func handleFlags(_ flags: NSEvent.ModifierFlags) {
         let isOption = flags.contains(.option)
+        guard isOption != lastOptionFlag else { return }
+        lastOptionFlag = isOption
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             if self.isOptionPressed != isOption {
@@ -719,6 +720,7 @@ final class OptionKeyMonitor: ObservableObject {
 
     func updateState() {
         let isOption = NSEvent.modifierFlags.contains(.option)
+        lastOptionFlag = isOption
         if Thread.isMainThread {
             if isOptionPressed != isOption {
                 withAnimation(.easeInOut(duration: 0.15)) {
