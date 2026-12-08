@@ -2,6 +2,10 @@ import XCTest
 @testable import TickBar
 
 final class HoldingsTests: XCTestCase {
+    private static func batch(_ snapshots: [ETFShareSnapshot], premiums: [String: Double] = [:]) -> ETFHoldingsBatch {
+        ETFHoldingsBatch(snapshots: snapshots, premiumPercentByCode: premiums)
+    }
+
     func testStockRecordsKeepPeriodAndFilterHolders() throws {
         let data = Data("""
         {"success":true,"result":{"data":[
@@ -25,6 +29,19 @@ final class HoldingsTests: XCTestCase {
         XCTAssertEqual(result.first?.code, "510300")
         XCTAssertEqual(result.first?.observedDay, "2026-11-16")
         XCTAssertEqual(result.first?.shares, 46342387712)
+    }
+
+    func testETFBasketParsesPremiumVersusIOPV() throws {
+        let data = Data(#"{"data":{"diff":[{"f12":"510300","f38":100,"f2":4.1,"f441":4.0},{"f12":"510050","f38":50,"f2":3.0,"f441":3.03}]}}"#.utf8)
+        let batch = try HoldingsService.parseETFBasket(data, day: "2026-12-08")
+        XCTAssertEqual(batch.snapshots.count, 2)
+        XCTAssertEqual(batch.premiumPercentByCode["510300"] ?? 0, 2.5, accuracy: 0.001)
+        XCTAssertEqual(batch.premiumPercentByCode["510050"] ?? 0, -0.9901, accuracy: 0.01)
+    }
+
+    func testPremiumPercentRejectsInvalidInputs() {
+        XCTAssertNil(HoldingsService.premiumPercent(market: 0, iopv: 1))
+        XCTAssertNil(HoldingsService.premiumPercent(market: 1, iopv: 0))
     }
 
     func testFailureIsNotAnEmptyHolding() {
@@ -203,26 +220,26 @@ final class HoldingsTests: XCTestCase {
         var currentNow = day1
 
         let monitor1 = HoldingsMonitor(cacheURL: cacheURL, now: { currentNow }) { day in
-            [ETFShareSnapshot(code: "510300", observedDay: day, shares: 400e8)]
+            Self.batch([ETFShareSnapshot(code: "510300", observedDay: day, shares: 400e8)])
         }
         await monitor1.load()
         XCTAssertEqual(monitor1.snapshots.count, 1)
         XCTAssertTrue(monitor1.etfError, "fewer than 20 basket ETFs should mark etfError")
 
-        // Same day reload should hit fresh cache without calling fetch again
+        // Same day reload still fetches once to refresh IOPV premium, but not a second share snapshot write
         var reloadedCalls = 0
         let monitor1Reload = HoldingsMonitor(cacheURL: cacheURL, now: { currentNow }) { day in
             reloadedCalls += 1
-            return [ETFShareSnapshot(code: "510300", observedDay: day, shares: 405e8)]
+            return Self.batch([ETFShareSnapshot(code: "510300", observedDay: day, shares: 405e8)])
         }
         await monitor1Reload.load()
-        XCTAssertEqual(reloadedCalls, 0)
+        XCTAssertEqual(reloadedCalls, 1)
         XCTAssertEqual(monitor1Reload.snapshots.count, 1)
 
         // Next day loads fresh snapshots alongside cached day1 and updates full basket without error
         currentNow = day2
         let monitor2 = HoldingsMonitor(cacheURL: cacheURL, now: { currentNow }) { day in
-            ETFDescriptor.basket.map { ETFShareSnapshot(code: $0.code, observedDay: day, shares: 410e8) }
+            Self.batch(ETFDescriptor.basket.map { ETFShareSnapshot(code: $0.code, observedDay: day, shares: 410e8) })
         }
         await monitor2.load()
         XCTAssertFalse(monitor2.etfError)

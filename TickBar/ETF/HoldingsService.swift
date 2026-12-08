@@ -26,27 +26,55 @@ struct ETFShareSnapshot: Codable, Equatable, Identifiable {
     var id: String { "\(code)|\(observedDay)" }
 }
 
+/// One ulist fetch: share snapshots for the day and IOPV premium/discount by code.
+struct ETFHoldingsBatch: Equatable {
+    let snapshots: [ETFShareSnapshot]
+    /// Versus IOPV (f441): `(market - iopv) / iopv * 100`, positive = premium.
+    let premiumPercentByCode: [String: Double]
+}
+
 struct HoldingsService {
     let http = HTTPClient(defaultHeaders: ["Referer": "https://data.eastmoney.com/"])
 
-    func etfShares(day: String) async throws -> [ETFShareSnapshot] {
+    func etfBasket(day: String) async throws -> ETFHoldingsBatch {
         var url = URLComponents(string: "https://push2.eastmoney.com/api/qt/ulist.np/get")!
         let query = ["fltt": "2", "secids": ETFDescriptor.basket.map(\.secid).joined(separator: ","),
-                     "fields": "f12,f38"]
+                     "fields": "f12,f38,f2,f441"]
         url.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         let data = try await http.fetchData(url: url.url!, timeout: 15)
-        return try Self.parseETFShares(data, day: day)
+        return try Self.parseETFBasket(data, day: day)
+    }
+
+    func etfShares(day: String) async throws -> [ETFShareSnapshot] {
+        try await etfBasket(day: day).snapshots
+    }
+
+    static func premiumPercent(market: Double, iopv: Double) -> Double? {
+        guard market > 0, iopv > 0 else { return nil }
+        return ((market - iopv) / iopv) * 100
     }
 
     static func parseETFShares(_ data: Data, day: String) throws -> [ETFShareSnapshot] {
+        try parseETFBasket(data, day: day).snapshots
+    }
+
+    static func parseETFBasket(_ data: Data, day: String) throws -> ETFHoldingsBatch {
         let response = try JSONDecoder().decode(ETFEnvelope.self, from: data)
         guard let rows = response.data?.diff else { throw HTTPError.decoding }
-        let results = rows.compactMap { row -> ETFShareSnapshot? in
-            guard ETFDescriptor.names[row.code] != nil, let shares = row.shares?.value, shares > 0 else { return nil }
-            return ETFShareSnapshot(code: row.code, observedDay: day, shares: shares)
+        var snapshots: [ETFShareSnapshot] = []
+        var premiums: [String: Double] = [:]
+        for row in rows {
+            guard ETFDescriptor.names[row.code] != nil else { continue }
+            if let shares = row.shares?.value, shares > 0 {
+                snapshots.append(ETFShareSnapshot(code: row.code, observedDay: day, shares: shares))
+            }
+            if let price = row.price?.value, let iopv = row.iopv?.value,
+               let premium = premiumPercent(market: price, iopv: iopv) {
+                premiums[row.code] = premium
+            }
         }
-        guard !results.isEmpty else { throw HTTPError.decoding }
-        return results
+        guard !snapshots.isEmpty else { throw HTTPError.decoding }
+        return ETFHoldingsBatch(snapshots: snapshots, premiumPercentByCode: premiums)
     }
 
     private struct ETFEnvelope: Decodable {
@@ -54,7 +82,11 @@ struct HoldingsService {
             struct Row: Decodable {
                 let code: String
                 let shares: Number?
-                enum CodingKeys: String, CodingKey { case code = "f12", shares = "f38" }
+                let price: Number?
+                let iopv: Number?
+                enum CodingKeys: String, CodingKey {
+                    case code = "f12", shares = "f38", price = "f2", iopv = "f441"
+                }
             }
             let diff: [Row]?
         }

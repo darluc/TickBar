@@ -4,13 +4,14 @@ import Foundation
 @MainActor
 final class HoldingsMonitor: ObservableObject {
     @Published private(set) var snapshots: [ETFShareSnapshot] = []
+    @Published private(set) var premiumPercentByCode: [String: Double] = [:]
     @Published private(set) var etfError = false
     @Published private(set) var loading = false
     @Published private(set) var updated: Date?
 
     private let cacheURL: URL?
     private let now: () -> Date
-    private let fetch: (String) async throws -> [ETFShareSnapshot]
+    private let fetch: (String) async throws -> ETFHoldingsBatch
 
     private struct Cache: Codable {
         var snapshots: [ETFShareSnapshot]?
@@ -20,8 +21,8 @@ final class HoldingsMonitor: ObservableObject {
     init(
         cacheURL: URL? = (try? Database.defaultDirectory())?.appendingPathComponent("disclosed-holdings.json"),
         now: @escaping () -> Date = Date.init,
-        fetch: @escaping (String) async throws -> [ETFShareSnapshot] = { day in
-            try await HoldingsService().etfShares(day: day)
+        fetch: @escaping (String) async throws -> ETFHoldingsBatch = { day in
+            try await HoldingsService().etfBasket(day: day)
         }
     ) {
         self.cacheURL = cacheURL
@@ -36,30 +37,37 @@ final class HoldingsMonitor: ObservableObject {
             snapshots = cache.snapshots ?? []
             updated = cache.updated
         }
-        if !snapshots.contains(where: { $0.observedDay == ETFTime.day(currentDate) })
-            || (updated.map({ currentDate.timeIntervalSince($0) > 86400 }) ?? true) {
-            await refresh()
-        }
+        let needsShareRefresh = !snapshots.contains(where: { $0.observedDay == ETFTime.day(currentDate) })
+            || (updated.map({ currentDate.timeIntervalSince($0) > 86400 }) ?? true)
+        await refresh(updateShares: needsShareRefresh)
     }
 
     func refresh() async {
+        await refresh(updateShares: true)
+    }
+
+    private func refresh(updateShares: Bool) async {
         guard !loading else { return }
         loading = true
         defer { loading = false }
         let currentDate = now()
         do {
-            let fresh = try await fetch(ETFTime.day(currentDate))
-            let keys = Set(fresh.map(\.id))
-            snapshots.removeAll { keys.contains($0.id) }
-            snapshots.append(contentsOf: fresh)
-            etfError = fresh.count < ETFDescriptor.basket.count
-            updated = currentDate
-            if let updated, let url = cacheURL,
-               let data = try? JSONEncoder().encode(Cache(snapshots: snapshots, updated: updated)) {
-                try? data.write(to: url, options: .atomic)
+            let batch = try await fetch(ETFTime.day(currentDate))
+            premiumPercentByCode = batch.premiumPercentByCode
+            if updateShares {
+                let fresh = batch.snapshots
+                let keys = Set(fresh.map(\.id))
+                snapshots.removeAll { keys.contains($0.id) }
+                snapshots.append(contentsOf: fresh)
+                etfError = fresh.count < ETFDescriptor.basket.count
+                updated = currentDate
+                if let updated, let url = cacheURL,
+                   let data = try? JSONEncoder().encode(Cache(snapshots: snapshots, updated: updated)) {
+                    try? data.write(to: url, options: .atomic)
+                }
             }
         } catch {
-            etfError = true
+            if updateShares { etfError = true }
         }
     }
 }
@@ -103,6 +111,8 @@ struct ETFHoldingsPresentation: Equatable {
         let sharesFraction: Double
         let usesCustomDayPair: Bool
         let history: [HistoryPoint]
+        /// Versus IOPV at last refresh; positive = premium.
+        let premiumPercent: Double?
         var id: String { code }
     }
 
@@ -133,6 +143,7 @@ struct ETFHoldingsPresentation: Equatable {
 
     static func build(
         snapshots: [ETFShareSnapshot],
+        premiumPercentByCode: [String: Double] = [:],
         basket: [ETFDescriptor] = ETFDescriptor.basket,
         selectedBaselineDay: String = "",
         sort: SortOrder = .deltaMagnitude
@@ -269,7 +280,8 @@ struct ETFHoldingsPresentation: Equatable {
                 deltaFraction: deltaFraction,
                 sharesFraction: sharesFraction,
                 usesCustomDayPair: raw.usesCustomDayPair,
-                history: raw.history
+                history: raw.history,
+                premiumPercent: premiumPercentByCode[raw.descriptor.code]
             )
         }
 

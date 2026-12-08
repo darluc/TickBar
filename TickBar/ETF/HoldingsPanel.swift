@@ -18,6 +18,7 @@ struct HoldingsPanel: View {
     var body: some View {
         let presentation = ETFHoldingsPresentation.build(
             snapshots: model.snapshots,
+            premiumPercentByCode: model.premiumPercentByCode,
             selectedBaselineDay: selectedBaselineDay,
             sort: sortOrder
         )
@@ -328,9 +329,11 @@ struct HoldingsPanel: View {
                 Text(L("holdings.col.etf"))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(L("holdings.col.shares"))
-                    .frame(width: 78, alignment: .trailing)
+                    .frame(width: 64, alignment: .trailing)
+                Text(L("holdings.col.premium"))
+                    .frame(width: 52, alignment: .trailing)
                 Text(L("holdings.col.delta"))
-                    .frame(width: 158, alignment: .trailing)
+                    .frame(width: 130, alignment: .trailing)
             }
             .font(.system(size: 9.5))
             .foregroundStyle(.secondary)
@@ -385,6 +388,7 @@ struct HoldingsPanel: View {
             if showNotes {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("holdings.etfHint"))
+                    Text(L("holdings.premiumHint"))
                     Text(L("holdings.disclaimer"))
                     Text(L("holdings.etfOwnersUnavailable"))
                 }
@@ -473,10 +477,13 @@ private struct ETFHoldingsRowView: View {
                 }
                 .font(.system(size: 10.5, design: .monospaced))
                 .monospacedDigit()
-                .frame(width: 78, alignment: .trailing)
+                .frame(width: 64, alignment: .trailing)
+
+                premiumColumn
+                    .frame(width: 52, alignment: .trailing)
 
                 deltaColumn
-                    .frame(width: 158, alignment: .trailing)
+                    .frame(width: 130, alignment: .trailing)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -491,6 +498,26 @@ private struct ETFHoldingsRowView: View {
         .padding(.horizontal, 6)
         .background { rowBackground }
         .help(rowHelpText)
+    }
+
+    @ViewBuilder
+    private var premiumColumn: some View {
+        if let premium = row.premiumPercent {
+            let color: Color = {
+                if premium > 0.005 { return SemanticColors.up(scheme: scheme) }
+                if premium < -0.005 { return SemanticColors.down(scheme: scheme) }
+                return .secondary
+            }()
+            Text(String(format: "%+.2f%%", premium))
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundColor(color)
+                .monospacedDigit()
+                .lineLimit(1)
+        } else {
+            Text("—")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder

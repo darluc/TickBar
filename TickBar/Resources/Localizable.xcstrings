@@ -593,6 +593,38 @@
         }
       }
     },
+    "holdings.col.premium": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "溢折价"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "P/D %"
+          }
+        }
+      }
+    },
+    "holdings.premiumHint": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "溢折价：市价相对 IOPV（实时估值）的百分比，正为溢价；打开本页或点刷新时更新。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premium/discount is market price vs IOPV (%); positive = premium. Updated when you open this tab or tap Refresh."
+          }
+        }
+      }
+    },
     "holdings.deltaBadge": {
       "localizations": {
         "zh-Hans": {
