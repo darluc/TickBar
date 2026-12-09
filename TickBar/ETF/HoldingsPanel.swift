@@ -360,14 +360,16 @@ struct HoldingsPanel: View {
                 Text(L("holdings.col.etf"))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(L("holdings.col.shares"))
-                    .frame(width: 64, alignment: .trailing)
+                    .frame(width: 84, alignment: .trailing)
                 Text(L("holdings.col.premium"))
-                    .frame(width: 52, alignment: .trailing)
+                    .frame(width: 56, alignment: .trailing)
+                    .help(L("holdings.premiumHint"))
                 Text(L("holdings.col.delta"))
                     .frame(width: 130, alignment: .trailing)
             }
             .font(.system(size: 9.5))
             .foregroundStyle(.secondary)
+            .lineLimit(1)
             .padding(.horizontal, 6)
 
             ForEach(presentation.rows) { row in
@@ -508,10 +510,11 @@ private struct ETFHoldingsRowView: View {
                 }
                 .font(.system(size: 10.5, design: .monospaced))
                 .monospacedDigit()
-                .frame(width: 64, alignment: .trailing)
+                .frame(width: 84, alignment: .trailing)
 
                 premiumColumn
-                    .frame(width: 52, alignment: .trailing)
+                    .frame(width: 56, alignment: .trailing)
+                    .help(L("holdings.premiumHint"))
 
                 deltaColumn
                     .frame(width: 130, alignment: .trailing)
