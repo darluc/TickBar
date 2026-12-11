@@ -74,12 +74,26 @@ final class HoldingsMonitor: ObservableObject {
 
 /// Pure presentation model for ETF share snapshots and day-over-day delta changes.
 struct ETFHoldingsPresentation: Equatable {
-    enum SortOrder: String, CaseIterable, Identifiable {
-        case deltaMagnitude
-        case netInflow
-        case totalShares
+    enum SortColumn: String, CaseIterable, Identifiable {
+        case shares
+        case premium
+        case delta
 
         var id: String { rawValue }
+    }
+
+    struct SortOrder: Equatable, Sendable {
+        var column: SortColumn = .delta
+        var ascending: Bool = false
+        /// Applies when `column == .delta`: magnitude (异动幅度) vs signed net change (净增减).
+        var deltaStyle: DeltaSortStyle = .magnitude
+
+        enum DeltaSortStyle: Equatable, Sendable {
+            case magnitude
+            case netInflow
+        }
+
+        static let defaultOrder = SortOrder(column: .delta, ascending: false, deltaStyle: .magnitude)
     }
 
     enum DeltaDirection: Equatable {
@@ -146,7 +160,7 @@ struct ETFHoldingsPresentation: Equatable {
         premiumPercentByCode: [String: Double] = [:],
         basket: [ETFDescriptor] = ETFDescriptor.basket,
         selectedBaselineDay: String = "",
-        sort: SortOrder = .deltaMagnitude
+        sort: SortOrder = .defaultOrder
     ) -> ETFHoldingsPresentation {
         let basketCodes = Set(basket.map(\.code))
         let allDays = Array(Set(snapshots.filter { basketCodes.contains($0.code) }.map(\.observedDay))).sorted(by: >)
@@ -346,48 +360,73 @@ struct ETFHoldingsPresentation: Equatable {
         sort: SortOrder,
         basketOrder: [String: Int]
     ) -> Bool {
-        func fallback(_ a: Row, _ b: Row) -> Bool {
+        let ascending = sort.ascending
+
+        func fallback(_ a: Row, _ b: Row, sharesDescending: Bool) -> Bool {
             let sa = a.sharesYi ?? -1
             let sb = b.sharesYi ?? -1
-            if sa != sb { return sa > sb }
+            if sa != sb { return sharesDescending ? sa > sb : sa < sb }
             let oa = basketOrder[a.code] ?? Int.max
             let ob = basketOrder[b.code] ?? Int.max
             if oa != ob { return oa < ob }
             return a.code < b.code
         }
 
-        switch sort {
-        case .deltaMagnitude:
-            func rank(_ d: DeltaDirection) -> Int {
-                switch d {
-                case .up, .down: return 0
-                case .flat: return 1
-                case .unavailable: return 2
-                }
-            }
-            let ra = rank(lhs.direction)
-            let rb = rank(rhs.direction)
-            if ra != rb { return ra < rb }
-            if ra == 0, let da = lhs.deltaYi.map(abs), let db = rhs.deltaYi.map(abs), da != db {
-                return da > db
-            }
-            return fallback(lhs, rhs)
-
-        case .netInflow:
-            switch (lhs.deltaYi, rhs.deltaYi) {
-            case let (da?, db?):
-                if da != db { return da > db }
-                return fallback(lhs, rhs)
+        func compareOptional(lhsValue: Double?, rhsValue: Double?) -> Bool? {
+            switch (lhsValue, rhsValue) {
+            case let (la?, rb?):
+                if la == rb { return nil }
+                return ascending ? la < rb : la > rb
             case (_?, nil):
                 return true
             case (nil, _?):
                 return false
             case (nil, nil):
-                return fallback(lhs, rhs)
+                return nil
             }
+        }
 
-        case .totalShares:
-            return fallback(lhs, rhs)
+        switch sort.column {
+        case .shares:
+            return fallback(lhs, rhs, sharesDescending: !ascending)
+
+        case .premium:
+            if let result = compareOptional(lhsValue: lhs.premiumPercent, rhsValue: rhs.premiumPercent) {
+                return result
+            }
+            return fallback(lhs, rhs, sharesDescending: true)
+
+        case .delta:
+            switch sort.deltaStyle {
+            case .magnitude:
+                func rank(_ d: DeltaDirection) -> Int {
+                    switch d {
+                    case .up, .down: return 0
+                    case .flat: return 1
+                    case .unavailable: return 2
+                    }
+                }
+                let ra = rank(lhs.direction)
+                let rb = rank(rhs.direction)
+                if ra != rb { return ascending ? ra > rb : ra < rb }
+                if ra == 0, let da = lhs.deltaYi.map(abs), let db = rhs.deltaYi.map(abs), da != db {
+                    return ascending ? da < db : da > db
+                }
+                return fallback(lhs, rhs, sharesDescending: true)
+
+            case .netInflow:
+                switch (lhs.deltaYi, rhs.deltaYi) {
+                case let (da?, db?):
+                    if da != db { return ascending ? da < db : da > db }
+                    return fallback(lhs, rhs, sharesDescending: true)
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                case (nil, nil):
+                    return fallback(lhs, rhs, sharesDescending: true)
+                }
+            }
         }
     }
 }

@@ -8062,560 +8062,1522 @@
     },
     "etf.analysis.open": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "行为分析窗口" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Behavioral Analysis" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "行为分析窗口"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behavioral Analysis"
+          }
+        }
       }
     },
     "etf.analysis.title": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "ETF 篮子行为分析" } },
-        "en": { "stringUnit": { "state": "translated", "value": "ETF Basket Behavior" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ETF 篮子行为分析"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ETF Basket Behavior"
+          }
+        }
       }
     },
     "etf.analysis.liveBadge": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "实时" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Live" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live"
+          }
+        }
       }
     },
     "etf.analysis.tab.microscope": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "单日显微镜" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Intraday" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单日显微镜"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intraday"
+          }
+        }
       }
     },
     "etf.analysis.tab.multiDay": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "多日趋势与量份" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Multi-day" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多日趋势与量份"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-day"
+          }
+        }
       }
     },
     "etf.analysis.tab.heatmap": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "分时热力矩阵" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Heatmap" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分时热力矩阵"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heatmap"
+          }
+        }
       }
     },
     "etf.analysis.historyOffBanner": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "篮子日归档当前未开启，仅显示本次盘中数据。开启后将自动保存每日大/中/小单与买卖流向用于多日行为分析。" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Daily basket archiving is off; only live session data is shown. Enable archiving to retain multi-day band & flow history." } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "篮子日归档当前未开启，仅显示本次盘中数据。开启后将自动保存每日大/中/小单与买卖流向用于多日行为分析。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily basket archiving is off; only live session data is shown. Enable archiving to retain multi-day band & flow history."
+          }
+        }
       }
     },
     "etf.analysis.enableHistory": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "立即开启归档" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Enable archiving" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即开启归档"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable archiving"
+          }
+        }
       }
     },
     "etf.analysis.footerSessions": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已加载 %d 个交易日" } },
-        "en": { "stringUnit": { "state": "translated", "value": "%d sessions loaded" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已加载 %d 个交易日"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d sessions loaded"
+          }
+        }
       }
     },
     "etf.analysis.coverageBadge": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "明细覆盖 %.0f%%" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Detail coverage %.0f%%" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明细覆盖 %.0f%%"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detail coverage %.0f%%"
+          }
+        }
       }
     },
     "etf.analysis.pinnedAt": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "已锁定 %@" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Pinned %@" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已锁定 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned %@"
+          }
+        }
       }
     },
     "etf.analysis.mode.composition": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大中小单结构" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Size bands" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大中小单结构"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Size bands"
+          }
+        }
       }
     },
     "etf.analysis.mode.directional": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "主动净买流向" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Net active buy" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主动净买流向"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Net active buy"
+          }
+        }
       }
     },
     "etf.analysis.kpi.total": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "篮子总成交" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Total turnover" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "篮子总成交"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total turnover"
+          }
+        }
       }
     },
     "etf.analysis.kpi.large": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单成交" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large trades" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单成交"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large trades"
+          }
+        }
       }
     },
     "etf.analysis.kpi.largeShare": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "占已覆盖 %.1f%%" } },
-        "en": { "stringUnit": { "state": "translated", "value": "%.1f%% of covered" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "占已覆盖 %.1f%%"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%.1f%% of covered"
+          }
+        }
       }
     },
     "etf.analysis.kpi.largeNetBuy": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单主动净买" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large net buy" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单主动净买"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large net buy"
+          }
+        }
       }
     },
     "etf.analysis.kpi.buySell": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "主买 %.2f · 主卖 %.2f 亿" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Buy %.2f · Sell %.2f ×100M" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主买 %.2f · 主卖 %.2f 亿"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buy %.2f · Sell %.2f ×100M"
+          }
+        }
       }
     },
     "etf.analysis.kpi.directionalUnavailable": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "历史旧归档未包含买卖方向" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Legacy archive lacks side data" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "历史旧归档未包含买卖方向"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legacy archive lacks side data"
+          }
+        }
       }
     },
     "etf.analysis.kpi.pattern": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "盘口行为模式" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Session pattern" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盘口行为模式"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session pattern"
+          }
+        }
       }
     },
     "etf.analysis.kpi.peakMinute": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "峰值 %@ · %.2f亿" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Peak %@ · %.2f×100M" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "峰值 %@ · %.2f亿"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peak %@ · %.2f×100M"
+          }
+        }
       }
     },
     "etf.analysis.legend.unreconciled": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "未校验/其余" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Unreconciled" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未校验/其余"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unreconciled"
+          }
+        }
       }
     },
     "etf.analysis.legend.largeNetPos": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单净买" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large net buy" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单净买"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large net buy"
+          }
+        }
       }
     },
     "etf.analysis.legend.largeNetNeg": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单净卖" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large net sell" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单净卖"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large net sell"
+          }
+        }
       }
     },
     "etf.analysis.legend.cumLargeNet": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "累计大单净买" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Cum. net buy" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累计大单净买"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cum. net buy"
+          }
+        }
       }
     },
     "etf.analysis.legend.largeRatio": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单占比 %" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large share %" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单占比 %"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large share %"
+          }
+        }
       }
     },
     "etf.analysis.legend.rolling5m": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "5m 滚动大单" } },
-        "en": { "stringUnit": { "state": "translated", "value": "5m rolling large" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5m 滚动大单"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5m rolling large"
+          }
+        }
       }
     },
     "etf.analysis.clickToPinHint": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "悬停查看数值 · 点击锁定分钟" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Hover to inspect · Click to pin minute" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "悬停查看数值 · 点击锁定分钟"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hover to inspect · Click to pin minute"
+          }
+        }
       }
     },
     "etf.analysis.directionalMissingHint": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "该历史交易日归档于买卖方向记录上线之前，暂无主动买卖流向数据。" } },
-        "en": { "stringUnit": { "state": "translated", "value": "This historical archive predates directional side recording; active buy/sell breakdown is unavailable." } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该历史交易日归档于买卖方向记录上线之前，暂无主动买卖流向数据。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This historical archive predates directional side recording; active buy/sell breakdown is unavailable."
+          }
+        }
       }
     },
     "etf.analysis.readout.total": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "总" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Total" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "总"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total"
+          }
+        }
       }
     },
     "etf.analysis.readout.rolling5m": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "5m大单" } },
-        "en": { "stringUnit": { "state": "translated", "value": "5m Large" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5m大单"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5m Large"
+          }
+        }
       }
     },
     "etf.analysis.readout.netBuy": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单净买" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Net buy" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单净买"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Net buy"
+          }
+        }
       }
     },
     "etf.analysis.pulses.title": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单脉冲异动段" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Institutional pulse clusters" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单脉冲异动段"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Institutional pulse clusters"
+          }
+        }
       }
     },
     "etf.analysis.pulses.hint": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "自动识别大单放量且占比突出时段，点击定位" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Auto-detected high-intensity large-trade windows; click to pin" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动识别大单放量且占比突出时段，点击定位"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-detected high-intensity large-trade windows; click to pin"
+          }
+        }
       }
     },
     "etf.analysis.pulses.empty": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂未检测到显著高于日内中位水平的大单脉冲异动" } },
-        "en": { "stringUnit": { "state": "translated", "value": "No concentrated large-trade pulse cluster detected above baseline." } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂未检测到显著高于日内中位水平的大单脉冲异动"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No concentrated large-trade pulse cluster detected above baseline."
+          }
+        }
       }
     },
     "etf.analysis.pulses.duration": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "%d分钟" } },
-        "en": { "stringUnit": { "state": "translated", "value": "%dm" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d分钟"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%dm"
+          }
+        }
       }
     },
     "etf.analysis.regime.title": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "分时段博弈画像" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Intraday regime breakdown" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分时段博弈画像"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intraday regime breakdown"
+          }
+        }
       }
     },
     "etf.analysis.regime.col.window": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "时段" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Window" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时段"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Window"
+          }
+        }
       }
     },
     "etf.analysis.regime.col.large": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单(亿)" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large(100M)" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单(亿)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large(100M)"
+          }
+        }
       }
     },
     "etf.analysis.regime.col.withinRatio": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单占比" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large %" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单占比"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large %"
+          }
+        }
       }
     },
     "etf.analysis.regime.col.dayShare": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "占全天大单" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Share of day" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "占全天大单"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share of day"
+          }
+        }
       }
     },
     "etf.analysis.regime.col.intensity": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "相对全天均值强度" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Intensity vs mean" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相对全天均值强度"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensity vs mean"
+          }
+        }
       }
     },
     "etf.analysis.regime.col.netBuy": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单净买(亿)" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Net buy(100M)" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单净买(亿)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Net buy(100M)"
+          }
+        }
       }
     },
     "etf.analysis.window.opening": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "开盘 09:30–10:00" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Open 09:30–10:00" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开盘 09:30–10:00"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open 09:30–10:00"
+          }
+        }
       }
     },
     "etf.analysis.window.morningMid": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "早盘中段 10:01–11:30" } },
-        "en": { "stringUnit": { "state": "translated", "value": "AM Mid 10:01–11:30" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "早盘中段 10:01–11:30"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AM Mid 10:01–11:30"
+          }
+        }
       }
     },
     "etf.analysis.window.afternoonOpen": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "午后开盘 13:01–13:30" } },
-        "en": { "stringUnit": { "state": "translated", "value": "PM Open 13:01–13:30" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "午后开盘 13:01–13:30"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PM Open 13:01–13:30"
+          }
+        }
       }
     },
     "etf.analysis.window.afternoonMid": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "午后盘中 13:31–14:30" } },
-        "en": { "stringUnit": { "state": "translated", "value": "PM Mid 13:31–14:30" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "午后盘中 13:31–14:30"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PM Mid 13:31–14:30"
+          }
+        }
       }
     },
     "etf.analysis.window.closing": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "尾盘 14:31–15:00" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Close 14:31–15:00" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尾盘 14:31–15:00"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close 14:31–15:00"
+          }
+        }
       }
     },
     "etf.analysis.pattern.tailRaid": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "尾盘突击型" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Closing surge" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尾盘突击型"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closing surge"
+          }
+        }
       }
     },
     "etf.analysis.pattern.openingSupport": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "开盘承接型" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Opening support" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开盘承接型"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening support"
+          }
+        }
       }
     },
     "etf.analysis.pattern.afternoonIgnition": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "午后点火型" } },
-        "en": { "stringUnit": { "state": "translated", "value": "PM ignition" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "午后点火型"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PM ignition"
+          }
+        }
       }
     },
     "etf.analysis.pattern.middayBurst": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "盘中脉冲型" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Intraday pulse" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盘中脉冲型"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intraday pulse"
+          }
+        }
       }
     },
     "etf.analysis.pattern.balanced": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "全天均衡型" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Balanced flow" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全天均衡型"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balanced flow"
+          }
+        }
       }
     },
     "etf.analysis.multi.window": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "统计窗口" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Window" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计窗口"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Window"
+          }
+        }
       }
     },
     "etf.analysis.multi.daysCount": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "近%d日" } },
-        "en": { "stringUnit": { "state": "translated", "value": "%dd" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "近%d日"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%dd"
+          }
+        }
       }
     },
     "etf.analysis.multi.alignLabel": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "份额对齐：" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Share alignment:" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "份额对齐："
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share alignment:"
+          }
+        }
       }
     },
     "etf.analysis.multi.alignNextDay": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "T+1 次日采集" } },
-        "en": { "stringUnit": { "state": "translated", "value": "T+1 Next Snapshot" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "T+1 次日采集"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "T+1 Next Snapshot"
+          }
+        }
       }
     },
     "etf.analysis.multi.alignSameDay": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "T 同日采集" } },
-        "en": { "stringUnit": { "state": "translated", "value": "T Same-Day" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "T 同日采集"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "T Same-Day"
+          }
+        }
       }
     },
     "etf.analysis.multi.trendTitle": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "多日成交结构与大单占比趋势" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Multi-day turnover structure & large %" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多日成交结构与大单占比趋势"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-day turnover structure & large %"
+          }
+        }
       }
     },
     "etf.analysis.multi.shareDelta": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "份额" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Shares" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "份额"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shares"
+          }
+        }
       }
     },
     "etf.analysis.multi.clickRowHint": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "点击柱子或行跳转单日显微镜" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Click bar or row for intraday view" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击柱子或行跳转单日显微镜"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click bar or row for intraday view"
+          }
+        }
       }
     },
     "etf.analysis.multi.crossTitle": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "量-份交叉验证表（大单成交 × 篮子份额 Δ）" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Volume × Share-Delta Cross Validation" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "量-份交叉验证表（大单成交 × 篮子份额 Δ）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volume × Share-Delta Cross Validation"
+          }
+        }
       }
     },
     "etf.analysis.multi.medianLarge": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "窗口大单中位数：%.2f 亿" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Median large: %.2f ×100M" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "窗口大单中位数：%.2f 亿"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Median large: %.2f ×100M"
+          }
+        }
       }
     },
     "etf.analysis.multi.col.day": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "交易日" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Session" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交易日"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session"
+          }
+        }
       }
     },
     "etf.analysis.multi.col.total": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "总成交" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Total" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "总成交"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total"
+          }
+        }
       }
     },
     "etf.analysis.multi.col.large": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单 (占比)" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large (Share)" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单 (占比)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large (Share)"
+          }
+        }
       }
     },
     "etf.analysis.multi.col.netBuy": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单净买" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Net Buy" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单净买"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Net Buy"
+          }
+        }
       }
     },
     "etf.analysis.multi.col.shareDelta": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "份额Δ(亿份)" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Share Δ" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "份额Δ(亿份)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share Δ"
+          }
+        }
       }
     },
     "etf.analysis.multi.col.regime": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "行为定性" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Flow regime" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "行为定性"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flow regime"
+          }
+        }
       }
     },
     "etf.analysis.flow.netAccumulation": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "放量净申购·沉淀" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Accumulation (+Δ)" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放量净申购·沉淀"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accumulation (+Δ)"
+          }
+        }
       }
     },
     "etf.analysis.flow.intradayChurn": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "放量换手博弈" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Intraday churn" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放量换手博弈"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intraday churn"
+          }
+        }
       }
     },
     "etf.analysis.flow.netDistribution": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "放量净赎回" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Distribution (-Δ)" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放量净赎回"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distribution (-Δ)"
+          }
+        }
       }
     },
     "etf.analysis.flow.quietInflow": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "平量净申购" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Quiet inflow" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平量净申购"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet inflow"
+          }
+        }
       }
     },
     "etf.analysis.flow.quietOutflow": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "平量净赎回" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Quiet outflow" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平量净赎回"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet outflow"
+          }
+        }
       }
     },
     "etf.analysis.flow.quietWait": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "缩量观望" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Quiet wait" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缩量观望"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet wait"
+          }
+        }
       }
     },
     "etf.analysis.flow.unpaired": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "待对齐份额" } },
-        "en": { "stringUnit": { "state": "translated", "value": "No share Δ" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待对齐份额"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No share Δ"
+          }
+        }
       }
     },
     "etf.analysis.overlay.title": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "多日日内累计曲线叠加对比" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Intraday cumulative overlay" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多日日内累计曲线叠加对比"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intraday cumulative overlay"
+          }
+        }
       }
     },
     "etf.analysis.overlay.large": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "累计大单" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Cum. large" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累计大单"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cum. large"
+          }
+        }
       }
     },
     "etf.analysis.overlay.total": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "累计总额" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Cum. total" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累计总额"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cum. total"
+          }
+        }
       }
     },
     "etf.analysis.overlay.netBuy": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "累计大单净买" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Cum. net buy" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "累计大单净买"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cum. net buy"
+          }
+        }
       }
     },
     "etf.analysis.overlay.baseline": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "20日均值" } },
-        "en": { "stringUnit": { "state": "translated", "value": "20d avg" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20日均值"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "20d avg"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.title": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "多日 × 5分钟分时热力矩阵" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Multi-day × 5-min intraday heatmap" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多日 × 5分钟分时热力矩阵"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-day × 5-min intraday heatmap"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.largeAmount": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单金额" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large amt" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单金额"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large amt"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.largeRatio": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单占比 %" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large %" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单占比 %"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large %"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.largeNetBuy": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "大单净买" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Large net buy" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大单净买"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large net buy"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.marginal": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "时段均值" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Avg" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时段均值"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avg"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.hint": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "上方柱条显示各 5 分钟时段多日均值；点击任意格子下钻逐分钟明细" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Top bars show multi-day mean per 5m window; click any cell for minute drill-down" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上方柱条显示各 5 分钟时段多日均值；点击任意格子下钻逐分钟明细"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top bars show multi-day mean per 5m window; click any cell for minute drill-down"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.low": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "低" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Low" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Low"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.high": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "高" } },
-        "en": { "stringUnit": { "state": "translated", "value": "High" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.sell": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "净卖" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Sell" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "净卖"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sell"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.buy": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "净买" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Buy" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "净买"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buy"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.openMicroscope": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "在单日显微镜查看" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Inspect in Intraday" } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在单日显微镜查看"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect in Intraday"
+          }
+        }
       }
     },
     "etf.analysis.heatmap.selectPrompt": {
       "localizations": {
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "悬停或点击上方任意 5 分钟时段格子，查看该窗口内逐分钟大中小单明细。" } },
-        "en": { "stringUnit": { "state": "translated", "value": "Hover or click any 5-minute bucket above to inspect its minute-by-minute breakdown." } }
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "悬停或点击上方任意 5 分钟时段格子，查看该窗口内逐分钟大中小单明细。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hover or click any 5-minute bucket above to inspect its minute-by-minute breakdown."
+          }
+        }
+      }
+    },
+    "holdings.sort.toggleHint": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击排序；再次点击切换升序/降序"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to sort; click again to toggle ascending/descending"
+          }
+        }
+      }
+    },
+    "holdings.sort.deltaHint": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击切换升序/降序；右键选择异动幅度或净增减"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to toggle sort direction; right-click to choose movers vs net change"
+          }
+        }
       }
     }
   },

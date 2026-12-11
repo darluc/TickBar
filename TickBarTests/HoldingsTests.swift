@@ -122,7 +122,7 @@ final class HoldingsTests: XCTestCase {
         XCTAssertEqual(presentation.unchangedCount, 2)
         XCTAssertTrue(presentation.hasAnyMeaningfulDelta)
 
-        // Default sort is deltaMagnitude: 510300 (-25) first, 510310 (+10) second, then flats by shares desc
+        // Default: delta magnitude — movers by |Δ| desc, then flats by shares desc
         XCTAssertEqual(presentation.rows.map(\.code), ["510300", "510310", "159919", "563360"])
         XCTAssertEqual(presentation.rows[0].deltaFraction, 1.0, accuracy: 0.0001)
         XCTAssertEqual(presentation.rows[1].deltaFraction, 10.0 / 25.0, accuracy: 0.0001)
@@ -142,11 +142,34 @@ final class HoldingsTests: XCTestCase {
             ETFShareSnapshot(code: "159919", observedDay: "2026-11-30", shares: 200e8)  // 0; 563360 missing on latest
         ]
 
-        let byInflow = ETFHoldingsPresentation.build(snapshots: snapshots, basket: basket, sort: .netInflow)
+        let byInflow = ETFHoldingsPresentation.build(
+            snapshots: snapshots,
+            basket: basket,
+            sort: ETFHoldingsPresentation.SortOrder(column: .delta, ascending: false, deltaStyle: .netInflow)
+        )
         XCTAssertEqual(byInflow.rows.map(\.code), ["510310", "159919", "510300", "563360"])
 
-        let byShares = ETFHoldingsPresentation.build(snapshots: snapshots, basket: basket, sort: .totalShares)
+        let byMagnitude = ETFHoldingsPresentation.build(
+            snapshots: snapshots,
+            basket: basket,
+            sort: ETFHoldingsPresentation.SortOrder(column: .delta, ascending: false, deltaStyle: .magnitude)
+        )
+        XCTAssertEqual(byMagnitude.rows.map(\.code), ["510300", "510310", "159919", "563360"])
+
+        let byShares = ETFHoldingsPresentation.build(
+            snapshots: snapshots,
+            basket: basket,
+            sort: ETFHoldingsPresentation.SortOrder(column: .shares, ascending: false)
+        )
         XCTAssertEqual(byShares.rows.map(\.code), ["510300", "159919", "510310", "563360"])
+
+        let deltaAscending = ETFHoldingsPresentation.build(
+            snapshots: snapshots,
+            basket: basket,
+            sort: ETFHoldingsPresentation.SortOrder(column: .delta, ascending: true, deltaStyle: .magnitude)
+        )
+        XCTAssertEqual(deltaAscending.rows.first?.code, "563360")
+        XCTAssertEqual(deltaAscending.rows.last?.code, "510300")
     }
 
     func testPresentationThresholdBoundaryPreventsFalseDirection() {

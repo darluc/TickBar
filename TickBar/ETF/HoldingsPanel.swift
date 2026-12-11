@@ -36,7 +36,7 @@ struct HoldingsPanel: View {
     @ObservedObject var model: HoldingsMonitor
     @EnvironmentObject var prefs: TickerPreferences
 
-    @State private var sortOrder: ETFHoldingsPresentation.SortOrder = .deltaMagnitude
+    @State private var sortOrder: ETFHoldingsPresentation.SortOrder = .defaultOrder
     @State private var selectedBaselineDay = ""
     @State private var expandedCodes: Set<String> = []
     @State private var showNotes = false
@@ -310,45 +310,112 @@ struct HoldingsPanel: View {
         .frame(height: 4)
     }
 
-    // MARK: Section Header & Sort Control
+    // MARK: Section Header
 
     private var sectionHeader: some View {
         HStack(spacing: 6) {
             Text(L("holdings.etfs"))
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
-            HStack(spacing: 2) {
-                ForEach(ETFHoldingsPresentation.SortOrder.allCases) { option in
-                    let active = sortOrder == option
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.15)) {
-                            sortOrder = option
-                        }
-                    } label: {
-                        Text(sortTitle(option))
-                            .font(.system(size: 9.5, weight: active ? .semibold : .regular))
-                            .foregroundColor(active ? .primary : .secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(
-                                active ? Color.primary.opacity(0.09) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(2)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .padding(.top, 2)
     }
 
-    private func sortTitle(_ option: ETFHoldingsPresentation.SortOrder) -> String {
-        switch option {
-        case .deltaMagnitude: return L("holdings.sort.magnitude")
-        case .netInflow: return L("holdings.sort.net")
-        case .totalShares: return L("holdings.sort.shares")
+    private func sortableColumnHeader(
+        title: String,
+        column: ETFHoldingsPresentation.SortColumn,
+        width: CGFloat? = nil,
+        alignment: Alignment = .trailing,
+        help: String? = nil
+    ) -> some View {
+        let isActive = sortOrder.column == column
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                if sortOrder.column == column {
+                    sortOrder.ascending.toggle()
+                } else {
+                    sortOrder = ETFHoldingsPresentation.SortOrder(column: column, ascending: false, deltaStyle: .magnitude)
+                }
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Text(title)
+                    .lineLimit(1)
+                if isActive {
+                    Image(systemName: sortOrder.ascending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 7.5, weight: .bold))
+                }
+            }
+            .foregroundStyle(isActive ? Color.primary : Color.secondary)
+            .font(.system(size: 9.5, weight: isActive ? .semibold : .regular))
+            .frame(width: width, alignment: alignment)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help ?? L("holdings.sort.toggleHint"))
+    }
+
+    private func sortableDeltaColumnHeader(width: CGFloat) -> some View {
+        let isActive = sortOrder.column == .delta
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                if sortOrder.column == .delta {
+                    sortOrder.ascending.toggle()
+                } else {
+                    sortOrder = ETFHoldingsPresentation.SortOrder(
+                        column: .delta,
+                        ascending: false,
+                        deltaStyle: .magnitude
+                    )
+                }
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Text(L("holdings.col.delta"))
+                    .lineLimit(1)
+                if isActive {
+                    Image(systemName: sortOrder.ascending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 7.5, weight: .bold))
+                }
+            }
+            .foregroundStyle(isActive ? Color.primary : Color.secondary)
+            .font(.system(size: 9.5, weight: isActive ? .semibold : .regular))
+            .frame(width: width, alignment: .trailing)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L("holdings.sort.deltaHint"))
+        .contextMenu {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    sortOrder = ETFHoldingsPresentation.SortOrder(
+                        column: .delta,
+                        ascending: sortOrder.column == .delta ? sortOrder.ascending : false,
+                        deltaStyle: .magnitude
+                    )
+                }
+            } label: {
+                if sortOrder.column == .delta, sortOrder.deltaStyle == .magnitude {
+                    Label(L("holdings.sort.magnitude"), systemImage: "checkmark")
+                } else {
+                    Text(L("holdings.sort.magnitude"))
+                }
+            }
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    sortOrder = ETFHoldingsPresentation.SortOrder(
+                        column: .delta,
+                        ascending: sortOrder.column == .delta ? sortOrder.ascending : false,
+                        deltaStyle: .netInflow
+                    )
+                }
+            } label: {
+                if sortOrder.column == .delta, sortOrder.deltaStyle == .netInflow {
+                    Label(L("holdings.sort.net"), systemImage: "checkmark")
+                } else {
+                    Text(L("holdings.sort.net"))
+                }
+            }
         }
     }
 
@@ -359,17 +426,15 @@ struct HoldingsPanel: View {
             HStack(spacing: 6) {
                 Text(L("holdings.col.etf"))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(L("holdings.col.shares"))
-                    .frame(width: 84, alignment: .trailing)
-                Text(L("holdings.col.premium"))
-                    .frame(width: 56, alignment: .trailing)
-                    .help(L("holdings.premiumHint"))
-                Text(L("holdings.col.delta"))
-                    .frame(width: 130, alignment: .trailing)
+                sortableColumnHeader(title: L("holdings.col.shares"), column: .shares, width: 84)
+                sortableColumnHeader(
+                    title: L("holdings.col.premium"),
+                    column: .premium,
+                    width: 56,
+                    help: L("holdings.premiumHint")
+                )
+                sortableDeltaColumnHeader(width: 130)
             }
-            .font(.system(size: 9.5))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
             .padding(.horizontal, 6)
 
             ForEach(presentation.rows) { row in
