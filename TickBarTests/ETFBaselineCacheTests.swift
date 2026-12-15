@@ -21,6 +21,25 @@ final class ETFBaselineCacheTests: XCTestCase {
         XCTAssertNil(cache.load(day: "2026-11-20"), "a new session must fetch its own curves")
     }
 
+    func testLegacyBaselineCacheWithoutItemsKeyForcesRefresh() throws {
+        let (cache, directory) = try temporaryCache()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = try XCTUnwrap(cache.url)
+        let legacyJSON = """
+        {
+          "liveDay": "2026-11-19",
+          "previousDay": "2026-11-18",
+          "previous": {"slots":[0,5],"values":[0,10]},
+          "average": {"slots":[0,5],"values":[0,12]},
+          "averageDays": 3,
+          "previousMinute": [2,2,2,2,2],
+          "averageMinute": [2.4,2.4,2.4,2.4,2.4]
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: url, options: .atomic)
+        XCTAssertNil(cache.load(day: "2026-11-19"), "legacy baseline without per-ETF items should trigger a one-time refresh")
+    }
+
     func testPrepareBaselineReusesCachedCurvesWithoutRequests() async throws {
         let (cache, directory) = try temporaryCache()
         defer { try? FileManager.default.removeItem(at: directory) }

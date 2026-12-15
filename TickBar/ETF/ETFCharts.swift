@@ -194,6 +194,18 @@ struct ETFLineChart: View, Equatable {
     }
 }
 
+enum ETFAxisFormat {
+    static func yi(_ yuan: Double, peakYuan: Double) -> String {
+        let yi = yuan / 1e8
+        if abs(yi) < 1e-9 { return "0" }
+        let peakYi = abs(peakYuan) / 1e8
+        if peakYi >= 100 { return String(format: "%.0f", yi) }
+        if peakYi >= 10 { return String(format: "%.1f", yi) }
+        if peakYi >= 0.1 { return String(format: "%.2f", yi) }
+        return String(format: "%.3f", yi)
+    }
+}
+
 /// Minute bars with optional comparison lines.
 struct ETFMinuteChart: View, Equatable {
     let bars: [Double]
@@ -212,8 +224,21 @@ struct ETFMinuteChart: View, Equatable {
         a.bars == b.bars && a.largeBars == b.largeBars && a.overlays == b.overlays
     }
 
+    private var scalePeak: Double {
+        var peak = bars.max() ?? 0
+        for line in overlays {
+            for (slot, value) in zip(line.slots, line.values) where slot < bars.count {
+                if let value, value > peak { peak = value }
+            }
+        }
+        return max(peak, 1)
+    }
+
     var body: some View {
-        ETFCumulativeMinuteChart(bars: bars, largeBars: largeBars, overlays: overlays) { String(format: "%.1f", $0 / 1e8) }
+        let peak = scalePeak
+        ETFCumulativeMinuteChart(bars: bars, largeBars: largeBars, overlays: overlays) {
+            ETFAxisFormat.yi($0, peakYuan: peak)
+        }
             .equatable()
             .frame(height: 125)
             .chartAccessibility(L("etf.section.minutes", comment: "分钟成交额"),

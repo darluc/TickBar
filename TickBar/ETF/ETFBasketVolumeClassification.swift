@@ -70,6 +70,35 @@ struct ETFBasketVolumeClassification: Equatable, Sendable {
         basketThroughSlot: Int,
         minuteThroughSlot: Int
     ) -> ClassificationResult {
+        classifySeries(
+            seriesList: ETFDescriptor.basket.compactMap { etf in
+                guard let series = minutes[etf.code], series.day == day else { return nil }
+                return (series, trades[etf.code] ?? [])
+            },
+            basketThroughSlot: basketThroughSlot,
+            minuteThroughSlot: minuteThroughSlot
+        )
+    }
+
+    /// Reconciles and classifies a single ETF's trade details against its minute series.
+    static func classifySingle(
+        series: ETFMinuteSeries,
+        trades: [StockVolumeTrade],
+        basketThroughSlot: Int,
+        minuteThroughSlot: Int
+    ) -> ClassificationResult {
+        classifySeries(
+            seriesList: [(series, trades)],
+            basketThroughSlot: basketThroughSlot,
+            minuteThroughSlot: minuteThroughSlot
+        )
+    }
+
+    private static func classifySeries(
+        seriesList: [(ETFMinuteSeries, [StockVolumeTrade])],
+        basketThroughSlot: Int,
+        minuteThroughSlot: Int
+    ) -> ClassificationResult {
         let maxThrough = max(basketThroughSlot, minuteThroughSlot)
         guard maxThrough >= 0 else {
             return ClassificationResult(
@@ -90,10 +119,8 @@ struct ETFBasketVolumeClassification: Equatable, Sendable {
             acc.withUnsafeMutableBufferPointer { buf in
                 guard let ptr = buf.baseAddress else { return }
                 let outPtr = outBuf.baseAddress
-                for etf in ETFDescriptor.basket {
-                    let code = etf.code
-                    guard let series = minutes[code], series.day == day else { continue }
-                    if let codeTrades = trades[code], !codeTrades.isEmpty {
+                for (series, codeTrades) in seriesList {
+                    if !codeTrades.isEmpty {
                         codeTrades.withUnsafeBufferPointer { tBuf in
                             guard var tp = tBuf.baseAddress else { return }
                             let end = tp + tBuf.count

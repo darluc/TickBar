@@ -7484,6 +7484,70 @@
         }
       }
     },
+    "etf.scope.allBasket": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All 20 Basket ETFs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部 20 只宽基 ETF"
+          }
+        }
+      }
+    },
+    "etf.scope.backToBasket": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Basket"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全篮子"
+          }
+        }
+      }
+    },
+    "etf.card.singleTurnover": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today's Turnover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今日成交额"
+          }
+        }
+      }
+    },
+    "etf.ranking.drillHint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to view ETF chart"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击切换单只图表"
+          }
+        }
+      }
+    },
     "etf.selection": {
       "localizations": {
         "en": {

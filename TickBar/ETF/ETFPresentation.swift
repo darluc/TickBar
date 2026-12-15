@@ -49,6 +49,8 @@ struct ETFDisplay: Equatable, Sendable {
     var largeBuyBars: [Double?] = []
     var largeSellBars: [Double?] = []
     var totalNetBuyBars: [Double?] = []
+    /// Per-ETF live curves and baseline comparisons keyed by ETF code.
+    var items: [String: ETFItemDisplay] = [:]
 
     var isEmpty: Bool { day.isEmpty }
     var liveSlot: Int { bars.count - 1 }
@@ -98,6 +100,51 @@ struct ETFDisplay: Equatable, Sendable {
         }
         if let series = minutes[ETFDescriptor.indexCode], series.day == day, series.lastSlot >= 0 {
             out.index = Array(series.close[0...series.lastSlot])
+        }
+
+        let rowByCode = Dictionary(uniqueKeysWithValues: out.rows.map { ($0.code, $0) })
+        for etf in ETFDescriptor.basket {
+            let row = rowByCode[etf.code]
+            let series = minutes[etf.code].flatMap { $0.day == day && $0.lastSlot >= 0 ? $0 : nil }
+            guard row != nil || series != nil else { continue }
+            var item = ETFItemDisplay(code: etf.code, name: etf.name)
+            if let row {
+                item.hasQuote = true
+                item.total = row.amountYuan
+                item.shareText = row.shareText
+                item.changeText = row.changeText
+                item.change = row.change
+            }
+            if let series {
+                let last = series.lastSlot
+                let itemBars = (0...last).map { series.amount[$0] ?? 0 }
+                var sum = 0.0
+                item.bars = itemBars
+                item.cumulative = itemBars.map { sum += $0; return sum }
+                if !item.hasQuote {
+                    item.total = item.cumulative.last ?? 0
+                }
+                if let codeTrades = trades[etf.code], !codeTrades.isEmpty {
+                    let through = last == ETFTime.lastSlot ? last : last - 1
+                    let classified = ETFBasketVolumeClassification.classifySingle(
+                        series: series,
+                        trades: codeTrades,
+                        basketThroughSlot: through,
+                        minuteThroughSlot: last
+                    )
+                    if classified.bands.hasData { item.volumeBands = classified.bands }
+                    if itemBars.count == classified.large.count, classified.large.contains(where: { $0 != nil }) {
+                        item.largeBars = classified.large
+                        var running = 0.0
+                        item.largeCumulative = classified.large.map { value in
+                            guard let value else { return nil }
+                            running += value
+                            return running
+                        }
+                    }
+                }
+            }
+            out.items[etf.code] = item
         }
 
         if !trades.isEmpty, out.liveSlot >= 0 {
@@ -150,7 +197,62 @@ struct ETFDisplay: Equatable, Sendable {
             paceAverage = pace(baseline.average)
             pacePrevious = pace(baseline.previous)
         }
+        for code in items.keys {
+            items[code]?.applyBaseline(baseline.items[code])
+        }
     }
+}
+
+/// Live intraday curves, bands, and comparison baselines for a single basket ETF.
+struct ETFItemDisplay: Equatable, Sendable {
+    var code = ""
+    var name = ""
+    var total = 0.0
+    var hasQuote = false
+    var shareText = "—"
+    var changeText = "—"
+    var change = 0.0
+    var bars: [Double] = []
+    var cumulative: [Double] = []
+    var previous: ETFCurve?
+    var previousDay = ""
+    var average: ETFCurve?
+    var averageDays = 0
+    var previousMinute: [Double] = []
+    var averageMinute: [Double] = []
+    var paceAverage: Double?
+    var pacePrevious: Double?
+    var volumeBands: ETFBasketVolumeClassification?
+    var largeBars: [Double?] = []
+    var largeCumulative: [Double?] = []
+
+    var liveSlot: Int { bars.count - 1 }
+
+    mutating func applyBaseline(_ itemBaseline: ETFItemBaseline?) {
+        guard let itemBaseline else { return }
+        previous = itemBaseline.previous
+        previousDay = itemBaseline.previousDay
+        average = itemBaseline.average
+        averageDays = itemBaseline.averageDays
+        previousMinute = ETFBaseline.minuteTurnover(fromCurve: itemBaseline.previous)
+        averageMinute = itemBaseline.average.map(ETFBaseline.minuteTurnover(fromCurve:)) ?? []
+        if let now = cumulative.last, liveSlot >= 0 {
+            func pace(_ curve: ETFCurve?) -> Double? {
+                guard let reference = curve?.value(at: liveSlot), reference > 0 else { return nil }
+                return now / reference - 1
+            }
+            paceAverage = pace(itemBaseline.average)
+            pacePrevious = pace(itemBaseline.previous)
+        }
+    }
+}
+
+/// Previous-session and multi-day average cumulative curves for one ETF.
+struct ETFItemBaseline: Equatable, Sendable, Codable {
+    let previousDay: String
+    let previous: ETFCurve
+    let average: ETFCurve?
+    let averageDays: Int
 }
 
 /// Comparison curves built once per trading day from five-minute bars.
@@ -165,9 +267,23 @@ struct ETFBaseline: Equatable, Sendable, Codable {
     let averageDays: Int
     let previousMinute: [Double]
     let averageMinute: [Double]?
+    let items: [String: ETFItemBaseline]
+    /// Distinguishes current-schema caches (even if empty) from legacy files lacking `items`.
+    let hasItemBaselinesKey: Bool
+
+    static func == (lhs: ETFBaseline, rhs: ETFBaseline) -> Bool {
+        lhs.liveDay == rhs.liveDay
+            && lhs.previousDay == rhs.previousDay
+            && lhs.previous == rhs.previous
+            && lhs.average == rhs.average
+            && lhs.averageDays == rhs.averageDays
+            && lhs.previousMinute == rhs.previousMinute
+            && lhs.averageMinute == rhs.averageMinute
+            && lhs.items == rhs.items
+    }
 
     enum CodingKeys: String, CodingKey {
-        case liveDay, previousDay, previous, average, averageDays, previousMinute, averageMinute
+        case liveDay, previousDay, previous, average, averageDays, previousMinute, averageMinute, items
     }
 
     init(from decoder: Decoder) throws {
@@ -179,6 +295,8 @@ struct ETFBaseline: Equatable, Sendable, Codable {
         averageDays = try c.decode(Int.self, forKey: .averageDays)
         previousMinute = try c.decodeIfPresent([Double].self, forKey: .previousMinute) ?? []
         averageMinute = try c.decodeIfPresent([Double].self, forKey: .averageMinute)
+        hasItemBaselinesKey = c.contains(.items)
+        items = try c.decodeIfPresent([String: ETFItemBaseline].self, forKey: .items) ?? [:]
     }
 
     func encode(to encoder: Encoder) throws {
@@ -190,10 +308,12 @@ struct ETFBaseline: Equatable, Sendable, Codable {
         try c.encode(averageDays, forKey: .averageDays)
         try c.encode(previousMinute, forKey: .previousMinute)
         try c.encodeIfPresent(averageMinute, forKey: .averageMinute)
+        try c.encode(items, forKey: .items)
     }
 
     init(liveDay: String, previousDay: String, previous: ETFCurve, average: ETFCurve?,
-         averageDays: Int, previousMinute: [Double] = [], averageMinute: [Double]? = nil) {
+         averageDays: Int, previousMinute: [Double] = [], averageMinute: [Double]? = nil,
+         items: [String: ETFItemBaseline] = [:], hasItemBaselinesKey: Bool = true) {
         self.liveDay = liveDay
         self.previousDay = previousDay
         self.previous = previous
@@ -201,6 +321,8 @@ struct ETFBaseline: Equatable, Sendable, Codable {
         self.averageDays = averageDays
         self.previousMinute = previousMinute
         self.averageMinute = averageMinute
+        self.items = items
+        self.hasItemBaselinesKey = hasItemBaselinesKey
     }
 
     /// Splits each five-minute bar evenly across its five minute slots (bar close label at slot (k+1)*5).
@@ -215,22 +337,28 @@ struct ETFBaseline: Equatable, Sendable, Codable {
         return out
     }
 
+    static func minuteTurnover(fromCurve curve: ETFCurve) -> [Double] {
+        guard curve.values.count >= 2 else { return [] }
+        let perBar = (0..<curve.values.count - 1).map { curve.values[$0 + 1] - curve.values[$0] }
+        return minuteTurnover(fromFiveMinuteBars: perBar)
+    }
+
     /// Older `etf-baseline.json` files only stored cumulative curves; derive minute overlays from them.
     func fillingMinuteSeriesIfNeeded() -> ETFBaseline {
         var prevMin = previousMinute
         var avgMin = averageMinute
-        if prevMin.isEmpty, previous.values.count >= 2 {
-            let perBar = (0..<previous.values.count - 1).map { previous.values[$0 + 1] - previous.values[$0] }
-            prevMin = Self.minuteTurnover(fromFiveMinuteBars: perBar)
+        if prevMin.isEmpty {
+            prevMin = Self.minuteTurnover(fromCurve: previous)
         }
-        if avgMin == nil || avgMin?.isEmpty == true, let average, average.values.count >= 2 {
-            let perBar = (0..<average.values.count - 1).map { average.values[$0 + 1] - average.values[$0] }
-            avgMin = Self.minuteTurnover(fromFiveMinuteBars: perBar)
+        if avgMin == nil || avgMin?.isEmpty == true, let average {
+            let derived = Self.minuteTurnover(fromCurve: average)
+            if !derived.isEmpty { avgMin = derived }
         }
         guard prevMin != previousMinute || avgMin != averageMinute else { return self }
         return ETFBaseline(liveDay: liveDay, previousDay: previousDay, previous: previous,
                            average: average, averageDays: averageDays,
-                           previousMinute: prevMin, averageMinute: avgMin)
+                           previousMinute: prevMin, averageMinute: avgMin,
+                           items: items, hasItemBaselinesKey: hasItemBaselinesKey)
     }
     /// `bars`: code → day → 48 five-minute turnover values. A day counts only when all 20 ETFs
     /// have every bar, so the curves are never under-counted.
@@ -268,10 +396,42 @@ struct ETFBaseline: Equatable, Sendable, Codable {
             averageMinute = minuteTurnover(fromFiveMinuteBars: meanBar)
         }
         let previousMinute = minuteTurnover(fromFiveMinuteBars: last.perBar)
+
+        var itemBaselines: [String: ETFItemBaseline] = [:]
+        for code in codes {
+            let dayMap = bars[code] ?? [:]
+            var itemSessions: [(day: String, perBar: [Double], cumulative: [Double])] = []
+            for day in dayMap.keys.filter({ $0 < liveDay }).sorted() {
+                guard let values = dayMap[day], values.count == ETFTime.barsPerDay,
+                      !values.contains(where: { $0 == nil }) else { continue }
+                let perBar = values.map { $0 ?? 0 }
+                var sum = 0.0
+                itemSessions.append((day, perBar, perBar.map { sum += $0; return sum }))
+            }
+            guard let itemLast = itemSessions.last else { continue }
+            let itemWindow = itemSessions.suffix(averageWindow)
+            var itemAvg: ETFCurve?
+            if itemWindow.count >= minimumAverageDays {
+                let meanBar = (0..<ETFTime.barsPerDay).map { k in
+                    itemWindow.reduce(0.0) { $0 + $1.perBar[k] } / Double(itemWindow.count)
+                }
+                var cumulativeMean = 0.0
+                let meanCumulative = meanBar.map { cumulativeMean += $0; return cumulativeMean }
+                itemAvg = ETFCurve(slots: slots, values: [0] + meanCumulative)
+            }
+            itemBaselines[code] = ETFItemBaseline(
+                previousDay: itemLast.day,
+                previous: ETFCurve(slots: slots, values: [0] + itemLast.cumulative),
+                average: itemAvg,
+                averageDays: itemWindow.count
+            )
+        }
+
         return ETFBaseline(liveDay: liveDay, previousDay: last.day,
                            previous: ETFCurve(slots: slots, values: [0] + last.cumulative),
                            average: average, averageDays: window.count,
-                           previousMinute: previousMinute, averageMinute: averageMinute)
+                           previousMinute: previousMinute, averageMinute: averageMinute,
+                           items: itemBaselines, hasItemBaselinesKey: true)
     }
 }
 

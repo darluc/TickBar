@@ -149,6 +149,30 @@ final class ETFDataTests: XCTestCase {
         XCTAssertNil(ETFBaseline.build(bars: bars(["2026-11-06": 1]), liveDay: "2026-11-06"))
     }
 
+    func testPerETFBaselineComputesIndependentCurvesEvenWhenSiblingHasGap() throws {
+        let perDay = [
+            "2026-11-03": 1.0,
+            "2026-11-04": 2.0,
+            "2026-11-05": 3.0,
+            "2026-11-06": 9.0
+        ]
+        // Only 510310 has a gap on 2026-11-05; other ETFs still have all 3 complete prior days.
+        let gap = bars(perDay, skipping: ("510310", "2026-11-05"))
+        let baseline = try XCTUnwrap(ETFBaseline.build(bars: gap, liveDay: "2026-11-06"))
+        XCTAssertEqual(baseline.items.count, codes.count)
+
+        let gapped = try XCTUnwrap(baseline.items["510310"])
+        XCTAssertEqual(gapped.previousDay, "2026-11-04")
+        XCTAssertEqual(gapped.averageDays, 2)
+        XCTAssertNil(gapped.average)
+
+        let clean = try XCTUnwrap(baseline.items["560010"])
+        XCTAssertEqual(clean.previousDay, "2026-11-05")
+        XCTAssertEqual(clean.averageDays, 3)
+        XCTAssertEqual(try XCTUnwrap(clean.average).values.last ?? 0, 2.0 * 48, accuracy: 1e-6)
+        XCTAssertEqual(clean.previous.values.last ?? 0, 3.0 * 48, accuracy: 1e-6)
+    }
+
     func testCurveInterpolatesAndClamps() {
         let curve = ETFCurve(slots: [0, 5, 10], values: [0, 10, 30])
         XCTAssertEqual(curve.value(at: 0), 0)
@@ -353,6 +377,67 @@ final class ETFDataTests: XCTestCase {
            let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("etf-panel.png"))
         }
+    }
+
+    @MainActor
+    func testSingleETFDisplayIncludesMinutesPaceVolumeBandsAndRenders() throws {
+        let targetCode = "560010"
+        var minutes = Dictionary(uniqueKeysWithValues: codes.map { ($0, series(through: 10, amount: 1e6)) })
+        minutes[ETFDescriptor.indexCode] = series(through: 10, amount: 5e9)
+        var targetSeries = series(through: 10, amount: 1_000_000)
+        targetSeries.amount[0] = 1_100_000
+        minutes[targetCode] = targetSeries
+
+        let trades: [String: [StockVolumeTrade]] = [
+            targetCode: [
+                StockVolumeTrade(slot: 0, hands: 1, estimatedAmount: 1_000_000, side: 2),
+                StockVolumeTrade(slot: 0, hands: 1, estimatedAmount: 100_000, side: 1)
+            ]
+        ]
+
+        var display = ETFDisplay.build(quotes: quotes(), minutes: minutes, baseline: nil, trades: trades)
+        XCTAssertEqual(display.items.count, codes.count)
+
+        let slots = [0] + (1...48).map { $0 * 5 }
+        let itemPrev = ETFCurve(slots: slots, values: slots.map { Double($0) * 500_000 })
+        let itemAvg = ETFCurve(slots: slots, values: slots.map { Double($0) * 1_000_000 })
+        let baseline = ETFBaseline(
+            liveDay: "2026-11-06",
+            previousDay: "2026-11-05",
+            previous: ETFCurve(slots: slots, values: slots.map { Double($0) * 10e6 }),
+            average: nil,
+            averageDays: 2,
+            items: [
+                targetCode: ETFItemBaseline(previousDay: "2026-11-05", previous: itemPrev, average: itemAvg, averageDays: 20)
+            ]
+        )
+
+        // Post-refresh async baseline application must populate per-ETF item baselines too.
+        display.applyBaseline(baseline)
+        let item = try XCTUnwrap(display.items[targetCode])
+        XCTAssertEqual(item.bars.count, 11)
+        XCTAssertEqual(item.cumulative.last ?? 0, 11_100_000, accuracy: 1e-6)
+        XCTAssertEqual(item.previousDay, "2026-11-05")
+        XCTAssertEqual(item.averageDays, 20)
+        XCTAssertEqual(item.previousMinute.count, ETFTime.slotCount)
+        XCTAssertEqual(item.averageMinute.count, ETFTime.slotCount)
+        // Cumulative at slot 10 is 11.1M; previous ref at slot 10 is 5M (+122%), average ref is 10M (+11%).
+        XCTAssertEqual(try XCTUnwrap(item.pacePrevious), 11_100_000 / 5_000_000 - 1, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(item.paceAverage), 11_100_000 / 10_000_000 - 1, accuracy: 1e-9)
+        XCTAssertEqual(item.volumeBands?.amounts[StockVolumeBand.large.rawValue], 1_000_000)
+        XCTAssertEqual(item.volumeBands?.amounts[StockVolumeBand.medium.rawValue], 100_000)
+        XCTAssertEqual(item.largeBars.first ?? nil, 1_000_000)
+        XCTAssertEqual(item.largeCumulative.first ?? nil, 1_000_000)
+
+        let renderer = ImageRenderer(
+            content: ETFContent(display: display, scheme: .east, initialSelectedCode: targetCode)
+                .frame(width: 486)
+                .padding(12)
+                .background(Color(nsColor: .windowBackgroundColor))
+        )
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.nsImage)
+        XCTAssertGreaterThan(image.size.height, 600)
     }
 }
 

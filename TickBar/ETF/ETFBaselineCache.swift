@@ -9,11 +9,11 @@ struct ETFBaselineCache: Sendable {
         self.url = url
     }
 
-    /// Only a baseline built for `day` is usable; anything older is refetched.
+    /// Only a baseline built for `day` with per-ETF curves is usable; older caches are refetched.
     func load(day: String) -> ETFBaseline? {
         guard let url, let data = try? Data(contentsOf: url),
               let baseline = try? JSONDecoder().decode(ETFBaseline.self, from: data),
-              baseline.liveDay == day else { return nil }
+              baseline.liveDay == day, baseline.hasItemBaselinesKey else { return nil }
         return baseline.fillingMinuteSeriesIfNeeded()
     }
 

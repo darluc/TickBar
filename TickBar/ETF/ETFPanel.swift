@@ -24,8 +24,20 @@ struct ETFPanel: View, Equatable {
             if showHoldings {
                 HoldingsPanel(model: holdingsMonitor)
             } else {
-                ScrollView {
-                    ETFContent(display: board.display, scheme: prefs.colorScheme).padding(12)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        ETFContent(
+                            display: board.display,
+                            scheme: prefs.colorScheme,
+                            onScrollToTop: {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    proxy.scrollTo("etf-content-top", anchor: .top)
+                                }
+                            }
+                        )
+                        .padding(12)
+                        .id("etf-content-top")
+                    }
                 }
             }
         }
@@ -74,7 +86,41 @@ private struct ETFHeader: View {
 struct ETFContent: View {
     let display: ETFDisplay
     let scheme: TickerColorScheme
+    var onScrollToTop: (() -> Void)? = nil
+    @State private var selectedCode: String?
     @State private var showMethodNote = false
+
+    init(
+        display: ETFDisplay,
+        scheme: TickerColorScheme,
+        initialSelectedCode: String? = nil,
+        onScrollToTop: (() -> Void)? = nil
+    ) {
+        self.display = display
+        self.scheme = scheme
+        self.onScrollToTop = onScrollToTop
+        _selectedCode = State(initialValue: initialSelectedCode)
+    }
+
+    private var activeItem: ETFItemDisplay? {
+        selectedCode.flatMap { display.items[$0] }
+    }
+
+    private var activeBars: [Double] { activeItem?.bars ?? display.bars }
+    private var activeCumulative: [Double] { activeItem?.cumulative ?? display.cumulative }
+    private var activeLargeBars: [Double?] { activeItem?.largeBars ?? display.largeBars }
+    private var activeLargeCumulative: [Double?] { activeItem?.largeCumulative ?? display.largeCumulative }
+    private var activePrevious: ETFCurve? { activeItem != nil ? activeItem?.previous : display.previous }
+    private var activePreviousDay: String { activeItem?.previousDay ?? display.previousDay }
+    private var activeAverage: ETFCurve? { activeItem != nil ? activeItem?.average : display.average }
+    private var activeAverageDays: Int { activeItem?.averageDays ?? display.averageDays }
+    private var activePreviousMinute: [Double] { activeItem?.previousMinute ?? display.previousMinute }
+    private var activeAverageMinute: [Double] { activeItem?.averageMinute ?? display.averageMinute }
+    private var activePaceAverage: Double? { activeItem != nil ? activeItem?.paceAverage : display.paceAverage }
+    private var activePacePrevious: Double? { activeItem != nil ? activeItem?.pacePrevious : display.pacePrevious }
+    private var activeVolumeBands: ETFBasketVolumeClassification? {
+        activeItem != nil ? activeItem?.volumeBands : display.volumeBands
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -83,19 +129,20 @@ struct ETFContent: View {
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
+                scopeBar
                 cards
-                if let bands = display.volumeBands {
+                if let bands = activeVolumeBands {
                     volumeBandsRow(bands)
-                } else if display.minuteCount > 0 {
+                } else if activeItem == nil && display.minuteCount > 0 {
                     volumeBandsUnavailableRow
                 }
-                if display.quoteCount < ETFDescriptor.basket.count || display.minuteCount < ETFDescriptor.basket.count {
+                if activeItem == nil && (display.quoteCount < ETFDescriptor.basket.count || display.minuteCount < ETFDescriptor.basket.count) {
                     Text(String(format: L("etf.partial", comment: "数据不完整：行情 %d/20，分时 %d/20"),
                                 display.quoteCount, display.minuteCount))
                         .font(.system(size: 10)).foregroundStyle(.orange)
                 }
                 heading(L("etf.section.minutes", comment: "分钟成交额"))
-                if display.bars.isEmpty { empty } else {
+                if activeBars.isEmpty { empty } else {
                     minuteChartSection
                 }
                 if !display.index.isEmpty {
@@ -109,9 +156,111 @@ struct ETFContent: View {
                 }
                 heading(L("etf.section.cumulative", comment: "累计成交额"))
                 cumulative
-                heading(L("etf.section.ranking", comment: "成交额排名"))
+                rankingHeader
                 ranking
             }
+        }
+    }
+
+    private var scopeBar: some View {
+        HStack(spacing: 6) {
+            Menu {
+                Button {
+                    selectedCode = nil
+                } label: {
+                    HStack {
+                        Text(L("etf.scope.allBasket"))
+                        if activeItem == nil { Image(systemName: "checkmark") }
+                    }
+                }
+                Divider()
+                ForEach(scopeMenuEntries, id: \.code) { entry in
+                    Button {
+                        selectedCode = entry.code
+                    } label: {
+                        HStack {
+                            Text("\(entry.name) (\(entry.code))  \(entry.amountText)")
+                            if selectedCode == entry.code { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(activeItem.map { "\($0.name)  \($0.code)" } ?? L("etf.scope.allBasket"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+
+            if let item = activeItem {
+                Button {
+                    selectedCode = nil
+                } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 8, weight: .semibold))
+                        Text(L("etf.scope.backToBasket"))
+                            .font(.system(size: 9.5, weight: .medium))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 6) {
+                    if item.changeText != "—" {
+                        Text(item.changeText)
+                            .foregroundStyle(SemanticColors.directional(item.change, scheme: scheme))
+                    }
+                    if item.shareText != "—" {
+                        Text("\(L("etf.col.share")) \(item.shareText)")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.system(size: 9.5, design: .monospaced))
+                .monospacedDigit()
+                .lineLimit(1)
+            } else {
+                Spacer(minLength: 4)
+            }
+        }
+    }
+
+    private var scopeMenuEntries: [(code: String, name: String, amountText: String)] {
+        if !display.rows.isEmpty {
+            let ranked = display.rows.map { ($0.code, $0.name, $0.amountText) }
+            let seen = Set(display.rows.map(\.code))
+            let extra = ETFDescriptor.basket.compactMap { etf -> (String, String, String)? in
+                guard !seen.contains(etf.code), let item = display.items[etf.code] else { return nil }
+                return (etf.code, etf.name, String(format: "%.2f", item.total / 1e8))
+            }
+            return ranked + extra
+        }
+        return ETFDescriptor.basket.compactMap { etf in
+            guard let item = display.items[etf.code] else { return nil }
+            return (etf.code, etf.name, String(format: "%.2f", item.total / 1e8))
+        }
+    }
+
+    private var rankingHeader: some View {
+        HStack {
+            heading(L("etf.section.ranking", comment: "成交额排名"))
+            Spacer()
+            Text(L("etf.ranking.drillHint"))
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
         }
     }
 
@@ -126,8 +275,8 @@ struct ETFContent: View {
 
     private var minuteChartSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ETFMinuteChart(bars: display.bars, largeBars: display.largeBars,
-                           cumulative: display.cumulative, overlays: minuteOverlays)
+            ETFMinuteChart(bars: activeBars, largeBars: activeLargeBars,
+                           cumulative: activeCumulative, overlays: minuteOverlays)
                 .equatable()
             minuteLegend
         }
@@ -135,21 +284,21 @@ struct ETFContent: View {
 
     private var minuteLegend: some View {
         Group {
-            if display.previousMinute.isEmpty && display.averageMinute.isEmpty
-                && display.previous == nil && display.average == nil {
+            if activePreviousMinute.isEmpty && activeAverageMinute.isEmpty
+                && activePrevious == nil && activeAverage == nil {
                 Text(L("etf.minutes.baselineLoading", comment: "对比曲线加载后显示昨日与均值"))
                     .font(.system(size: 9)).foregroundStyle(.tertiary)
             } else {
                 HStack(spacing: 10) {
                     legend(L("etf.legend.todayOther", comment: "其余成交"), SemanticColors.pulseBrandBlue)
-                    if display.largeBars.contains(where: { $0 != nil }) {
+                    if activeLargeBars.contains(where: { $0 != nil }) {
                         legend(L("volume.band.0"), ETFVolumeChartColors.large)
                     }
-                    if !display.previousMinute.isEmpty {
-                        legend(String(display.previousDay.dropFirst(5)), .orange)
+                    if !activePreviousMinute.isEmpty {
+                        legend(String(activePreviousDay.dropFirst(5)), .orange)
                     }
-                    if !display.averageMinute.isEmpty {
-                        legend(String(format: L("etf.legend.average", comment: "%d 日均值"), display.averageDays), .gray)
+                    if !activeAverageMinute.isEmpty {
+                        legend(String(format: L("etf.legend.average", comment: "%d 日均值"), activeAverageDays), .gray)
                     }
                 }
             }
@@ -158,8 +307,8 @@ struct ETFContent: View {
 
     private var minuteOverlays: [ETFSeries] {
         var series: [ETFSeries] = []
-        if let avg = ETFSeries.denseMinutes(display.averageMinute, color: .gray, dashed: true) { series.append(avg) }
-        if let prev = ETFSeries.denseMinutes(display.previousMinute, color: .orange, dashed: true) { series.append(prev) }
+        if let avg = ETFSeries.denseMinutes(activeAverageMinute, color: .gray, dashed: true) { series.append(avg) }
+        if let prev = ETFSeries.denseMinutes(activePreviousMinute, color: .orange, dashed: true) { series.append(prev) }
         return series
     }
 
@@ -167,22 +316,30 @@ struct ETFContent: View {
 
     private var cards: some View {
         HStack(spacing: 8) {
-            let complete = display.quoteCount == ETFDescriptor.basket.count
-            card(complete ? L("etf.card.turnover", comment: "篮子成交额") : L("etf.card.covered", comment: "已覆盖标的成交额"),
-                 display.quoteCount == 0 ? "—" : String(format: "%.2f", display.total / 1e8),
-                 unit: L("etf.unit", comment: "亿元"), caption: display.day)
+            if let item = activeItem {
+                let hasData = item.hasQuote || !item.bars.isEmpty
+                card(L("etf.card.singleTurnover"),
+                     hasData ? String(format: "%.2f", item.total / 1e8) : "—",
+                     unit: L("etf.unit", comment: "亿元"),
+                     caption: "\(item.code) · \(display.day)")
+            } else {
+                let complete = display.quoteCount == ETFDescriptor.basket.count
+                card(complete ? L("etf.card.turnover", comment: "篮子成交额") : L("etf.card.covered", comment: "已覆盖标的成交额"),
+                     display.quoteCount == 0 ? "—" : String(format: "%.2f", display.total / 1e8),
+                     unit: L("etf.unit", comment: "亿元"), caption: display.day)
+            }
             paceCard
         }
     }
 
     private var paceCard: some View {
-        let reference = display.paceAverage != nil
-        let main = reference ? display.paceAverage : display.pacePrevious
+        let reference = activePaceAverage != nil
+        let main = reference ? activePaceAverage : activePacePrevious
         let title = reference
-            ? String(format: L("etf.card.paceAverage", comment: "较 %d 日均值"), display.averageDays)
+            ? String(format: L("etf.card.paceAverage", comment: "较 %d 日均值"), activeAverageDays)
             : L("etf.card.pacePrevious", comment: "较前一交易日")
-        let caption = reference && display.pacePrevious != nil
-            ? String(format: L("etf.card.paceCaption", comment: "同时刻 · 较 %@ %@"), String(display.previousDay.dropFirst(5)), Self.percent(display.pacePrevious))
+        let caption = reference && activePacePrevious != nil
+            ? String(format: L("etf.card.paceCaption", comment: "同时刻 · 较 %@ %@"), String(activePreviousDay.dropFirst(5)), Self.percent(activePacePrevious))
             : L("etf.card.paceHint", comment: "同时刻累计成交额")
         return card(title, Self.percent(main), unit: "", caption: caption)
     }
@@ -281,26 +438,33 @@ struct ETFContent: View {
 
     private var cumulative: some View {
         var series: [ETFSeries] = []
-        if let average = display.average { series.append(.curve(average, color: .gray, dashed: true)) }
-        if let previous = display.previous { series.append(.curve(previous, color: .orange)) }
-        if var large = ETFSeries.optionals(display.largeCumulative, color: ETFVolumeChartColors.large) {
+        if let average = activeAverage { series.append(.curve(average, color: .gray, dashed: true)) }
+        if let previous = activePrevious { series.append(.curve(previous, color: .orange)) }
+        if var large = ETFSeries.optionals(activeLargeCumulative, color: ETFVolumeChartColors.large) {
             large.lineWidth = 2
             series.append(large)
         }
-        series.append(.minutes(display.cumulative.map { Optional.some($0) }, color: SemanticColors.pulseBrandBlue))
+        series.append(.minutes(activeCumulative.map { Optional.some($0) }, color: SemanticColors.pulseBrandBlue))
+        let cumPeak = max(
+            activeCumulative.last ?? 0,
+            activePrevious?.values.max() ?? 0,
+            activeAverage?.values.max() ?? 0,
+            activeLargeCumulative.compactMap { $0 }.max() ?? 0,
+            1
+        )
         return VStack(alignment: .leading, spacing: 6) {
-            ETFLineChart(series: series, fit: false) { String(format: "%.0f", $0 / 1e8) }
+            ETFLineChart(series: series, fit: false) { ETFAxisFormat.yi($0, peakYuan: cumPeak) }
                 .equatable().frame(height: 155)
                 .chartAccessibility(L("etf.section.cumulative", comment: "累计成交额"),
-                                    value: String(format: "%.2f %@", (display.cumulative.last ?? 0) / 1e8, L("etf.unit", comment: "亿元")))
+                                    value: String(format: "%.2f %@", (activeCumulative.last ?? 0) / 1e8, L("etf.unit", comment: "亿元")))
             HStack(spacing: 10) {
                 legend(L("etf.legend.today", comment: "今日"), SemanticColors.pulseBrandBlue)
-                if display.largeCumulative.contains(where: { $0 != nil }) {
+                if activeLargeCumulative.contains(where: { $0 != nil }) {
                     legend(L("volume.band.0"), ETFVolumeChartColors.large)
                 }
-                if display.previous != nil { legend(String(display.previousDay.dropFirst(5)), .orange) }
-                if display.average != nil {
-                    legend(String(format: L("etf.legend.average", comment: "%d 日均值"), display.averageDays), .gray)
+                if activePrevious != nil { legend(String(activePreviousDay.dropFirst(5)), .orange) }
+                if activeAverage != nil {
+                    legend(String(format: L("etf.legend.average", comment: "%d 日均值"), activeAverageDays), .gray)
                 }
             }
         }
@@ -324,7 +488,18 @@ struct ETFContent: View {
                 Text(L("etf.col.change", comment: "涨跌幅")).frame(width: 56, alignment: .trailing)
             }.font(.system(size: 9)).foregroundStyle(.secondary)
             ForEach(display.rows) { row in
-                ETFRankingRow(row: row, scheme: scheme).equatable()
+                let isSelected = selectedCode == row.code
+                Button {
+                    if isSelected {
+                        selectedCode = nil
+                    } else {
+                        selectedCode = row.code
+                        onScrollToTop?()
+                    }
+                } label: {
+                    ETFRankingRow(row: row, scheme: scheme, isSelected: isSelected).equatable()
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -333,6 +508,7 @@ struct ETFContent: View {
 private struct ETFRankingRow: View, Equatable {
     let row: ETFDisplay.Row
     let scheme: TickerColorScheme
+    let isSelected: Bool
 
     var body: some View {
         HStack(spacing: 4) {
@@ -348,8 +524,16 @@ private struct ETFRankingRow: View, Equatable {
         }
         .font(.system(size: 10, design: .monospaced)).monospacedDigit().padding(.vertical, 5).padding(.horizontal, 4)
         .background(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 4).fill(SemanticColors.pulseBrandBlue.opacity(0.07))
-                .scaleEffect(x: max(row.fraction, 0.001), anchor: .leading)
+            RoundedRectangle(cornerRadius: 4)
+                .fill(SemanticColors.pulseBrandBlue.opacity(isSelected ? 0.14 : 0.07))
+                .scaleEffect(x: isSelected ? 1.0 : max(row.fraction, 0.001), anchor: .leading)
         }
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(SemanticColors.pulseBrandBlue.opacity(0.55), lineWidth: 1)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
