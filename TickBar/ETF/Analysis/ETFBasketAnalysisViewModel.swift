@@ -200,7 +200,7 @@ final class ETFBasketAnalysisViewModel: ObservableObject {
             await reloadArchives()
         }
         if container.etfMonitor.board.display.isEmpty {
-            await container.etfMonitor.refresh()
+            await container.etfMonitor.refreshIfNeeded()
         }
     }
 

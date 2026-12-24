@@ -68,7 +68,7 @@ final class DependencyContainer {
         let historyArchiver = self.etfBasketHistory.archiver
         self.etfMonitor = ETFMonitor(
             worker: ETFWorker(historyArchiver: historyArchiver),
-            clock: clock
+            clock: clock, history: etfBasketHistory
         )
 
         self.refresher = QuoteRefresher(
@@ -103,8 +103,8 @@ final class DependencyContainer {
         refresher.tickerInterval = TimeInterval(settingsRepo.quoteRefreshInterval)
         refresher.pauseWhenClosed = tickerPrefs.pauseWhenClosed
         refresher.start()
-        etfMonitor.startBackgroundPolling()
         etfBasketHistory.startCloudObservation()
         await etfBasketHistory.syncWithCloudIfNeeded()
+        etfMonitor.startBackgroundPolling()
     }
 }

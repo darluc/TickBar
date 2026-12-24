@@ -4,6 +4,39 @@ import Foundation
 struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
     static let schemaVersion = 1
 
+    // Optional so existing TBH1 archives remain readable. Only the latest cloud day keeps these.
+    var rows: [ETFDisplay.Row]?
+    var items: [String: ETFItemDisplay]?
+    var baseline: ETFBaseline?
+
+    var hasPanel: Bool {
+        guard let items, let rows, rows.count == ETFDescriptor.basket.count,
+              Set(rows.map(\.code)) == Set(ETFDescriptor.names.keys) else { return false }
+        return ETFDescriptor.basket.allSatisfy { items[$0.code]?.liveSlot == ETFTime.lastSlot }
+    }
+
+    func improves(_ old: Self) -> Bool {
+        if coverageRatio != old.coverageRatio { return coverageRatio > old.coverageRatio }
+        if hasPanel != old.hasPanel { return hasPanel }
+        return (baseline?.items.count ?? -1) > (old.baseline?.items.count ?? -1)
+    }
+
+    mutating func capture(_ display: ETFDisplay) {
+        rows = display.rows
+        items = display.items.mapValues { item in
+            var copy = ETFItemDisplay(code: item.code, name: item.name)
+            copy.hasQuote = item.hasQuote
+            copy.total = item.total
+            copy.shareText = item.shareText
+            copy.changeText = item.changeText
+            copy.change = item.change
+            copy.bars = item.bars
+            copy.largeBars = item.largeBars
+            copy.volumeBands = item.volumeBands
+            return copy
+        }
+    }
+
     let schemaVersion: Int
     let sessionDay: String
     /// Indexed by `ETFTime` slot; nil when that minute has no basket turnover row.
@@ -140,6 +173,19 @@ struct ETFBasketSessionArchive: Codable, Equatable, Sendable {
         if let minuteLargeSell { out.largeSellBars = minuteLargeSell }
         if let minuteNetBuy { out.totalNetBuyBars = minuteNetBuy }
         if let indexClose { out.index = indexClose }
+        out.rows = rows ?? []
+        out.items = items?.mapValues { item in
+            var result = item
+            var total = 0.0, large = 0.0
+            result.cumulative = item.bars.map { total += $0; return total }
+            result.largeCumulative = item.largeBars.map { value in
+                guard let value else { return nil }
+                large += value
+                return large
+            }
+            return result
+        } ?? [:]
+        out.applyBaseline(baseline)
         return out
     }
 }

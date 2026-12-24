@@ -113,6 +113,10 @@ actor ETFBasketHistoryCloudSync {
         return suffix
     }
 
+    private(set) var lastCheck: Date?
+    private(set) var lastCheckFailed = false
+    private(set) var lastImportedDay: String?
+
     func pushFinalizedDay(_ day: String) async {
         _ = await syncNow()
     }
@@ -124,14 +128,12 @@ actor ETFBasketHistoryCloudSync {
         guard preferences().canUseCloud(accountAvailable: accountAvailable(),
                                         keyValueEntitlement: keyValueEntitlement()) else { return false }
 
-        _ = kvStore.synchronize()
+        lastCheck = Date()
+        lastCheckFailed = !kvStore.synchronize()
         let now = Date()
         var didImportLocal = false
 
         do {
-            let initialLocal = try await store.loadIndex()
-            let initialLocalByDay = Dictionary(uniqueKeysWithValues: initialLocal.days.map { ($0.sessionDay, $0) })
-
             var remoteValid: [String: (blob: Data, archive: ETFBasketSessionArchive)] = [:]
             let remoteDays = Set(kvStore.allKeys().compactMap(Self.sessionDay(fromKey:))).sorted()
 
@@ -143,10 +145,10 @@ actor ETFBasketHistoryCloudSync {
                       archive.sessionDay == day else { continue }
                 remoteValid[day] = (blob, archive)
 
-                let localEntry = initialLocalByDay[day]
-                let shouldImport = localEntry == nil || archive.coverageRatio > (localEntry?.coverageRatio ?? -1) + 0.001
-                if shouldImport {
+                let local = try? await store.load(day: day)
+                if local.map({ archive.improves($0) }) ?? true {
                     try await store.importCompressedDay(sessionDay: day, blob: blob, archive: archive, syncedAt: now)
+                    lastImportedDay = day
                     didImportLocal = true
                 }
             }
@@ -164,33 +166,36 @@ actor ETFBasketHistoryCloudSync {
             var keptDays = Set<String>()
             var usedBytes = 0
             var didMutateCloud = false
+            var pendingMarks: [String] = []
 
             for day in candidateDays {
                 guard keptDays.count < maxKeepDays else { break }
                 let key = Self.dayKey(day)
 
-                var chosenBlob: Data?
-                var needsUpload = false
-
-                if let localEntry = localByDay[day], let localBlob = try? await store.dayBlob(for: localEntry) {
-                    if let remote = remoteValid[day] {
-                        if localEntry.coverageRatio > remote.archive.coverageRatio + 0.001 {
-                            chosenBlob = localBlob
-                            needsUpload = true
-                        } else {
-                            chosenBlob = remote.blob
-                        }
-                    } else {
-                        chosenBlob = localBlob
-                        needsUpload = true
+                let remote = remoteValid[day]
+                let local = try? await store.load(day: day)
+                guard var chosen = local ?? remote?.archive else { continue }
+                if let remote, !chosen.improves(remote.archive) { chosen = remote.archive }
+                if day != candidateDays.first {
+                    chosen.items = nil
+                    chosen.rows = nil
+                    chosen.baseline = nil
+                    if let remote, !remote.archive.hasPanel, !chosen.improves(remote.archive) {
+                        chosen = remote.archive
                     }
-                } else if let remote = remoteValid[day] {
-                    chosenBlob = remote.blob
                 }
-
-                guard let blob = chosenBlob else { continue }
+                let needsUpload = remote?.archive != chosen
+                let blob: Data
+                if let remote, !needsUpload {
+                    blob = remote.blob
+                } else if chosen == local, let entry = localByDay[day] {
+                    blob = try await store.dayBlob(for: entry)
+                } else {
+                    blob = try ETFBasketHistoryCompression.compress(chosen)
+                }
                 let itemBytes = key.utf8.count + blob.count
                 if usedBytes + itemBytes > maxCloudBytes {
+                    if keptDays.isEmpty { lastCheckFailed = true; return didImportLocal }
                     break
                 }
 
@@ -202,7 +207,7 @@ actor ETFBasketHistoryCloudSync {
                     didMutateCloud = true
                 }
                 if let localEntry = localByDay[day], localEntry.cloudSyncedAt == nil {
-                    try await store.markCloudSynced(day: day, at: now)
+                    pendingMarks.append(day)
                 }
             }
 
@@ -215,9 +220,13 @@ actor ETFBasketHistoryCloudSync {
             }
 
             if didMutateCloud {
-                _ = kvStore.synchronize()
+                lastCheckFailed = !kvStore.synchronize() || lastCheckFailed
+            }
+            if !lastCheckFailed {
+                for day in pendingMarks { try await store.markCloudSynced(day: day, at: now) }
             }
         } catch {
+            lastCheckFailed = true
             Log.db.error("etf basket history iCloud sync failed: \(String(describing: error), privacy: .public)")
         }
 

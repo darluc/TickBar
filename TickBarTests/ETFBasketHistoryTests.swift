@@ -198,4 +198,82 @@ final class ETFBasketHistoryTests: XCTestCase {
         XCTAssertTrue(kvStore.allKeys().compactMap(ETFBasketHistoryCloudSync.sessionDay(fromKey:)).isEmpty)
         XCTAssertEqual(kvStore.data(forKey: WatchlistCloudSnapshot.snapshotKey), watchlistData, "clearing basket cloud history must never touch watchlist KVS key")
     }
+
+    private actor CountingWorker: ETFRefreshing {
+        private(set) var calls = 0
+        func refresh() async -> ETFOutcome {
+            calls += 1
+            return ETFOutcome()
+        }
+    }
+
+    @MainActor
+    func testClosedSessionImprovesAndRestoresOnSecondMacWithoutFetching() async throws {
+        let pair = try makeCloudSyncPair()
+        defer { try? FileManager.default.removeItem(at: pair.tempDir) }
+        let prefs: @Sendable () -> ETFBasketHistoryPreferences = { ETFBasketHistoryPreferences(settingsRepo: pair.repo) }
+        let source = ETFBasketHistoryArchiver(store: pair.storeA, cloudSync: pair.syncA, preferences: prefs)
+        let target = ETFBasketHistoryArchiver(store: pair.storeB, cloudSync: pair.syncB, preferences: prefs)
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-06T10:00:00Z"))
+        let day = ETFTime.day(date)
+        let quotes = ETFDescriptor.basket.map { ETFQuote(code: $0.code, amount: 24100, changePercent: 1, timestamp: date) }
+        let series = ETFMinuteSeries(day: day, amount: Array(repeating: 100, count: 241), close: Array(repeating: 1, count: 241))
+        let minutes = Dictionary(uniqueKeysWithValues: quotes.map { ($0.code, series) })
+        let trades = Dictionary(uniqueKeysWithValues: quotes.map { quote in
+            (quote.code, (0...240).map { StockVolumeTrade(slot: $0, hands: 1, estimatedAmount: 100, side: 2) })
+        })
+        let partial = ETFDisplay.build(quotes: quotes, minutes: minutes, baseline: nil)
+        await source.maybeFinalize(display: partial, minutes: minutes, trades: [:])
+        await pair.syncB.syncNow()
+        let first = try await pair.storeB.load(day: day)
+        XCTAssertEqual(first.coverageRatio, 0)
+        let full = ETFDisplay.build(quotes: quotes, minutes: minutes, baseline: nil, trades: trades)
+        await source.maybeFinalize(display: full, minutes: minutes, trades: trades)
+        let curve = ETFCurve(slots: [0, 240], values: [0, 24100])
+        let item = ETFItemBaseline(previousDay: "2026-11-05", previous: curve, average: curve, averageDays: 20)
+        let baseline = ETFBaseline(liveDay: day, previousDay: item.previousDay, previous: curve, average: curve,
+                                   averageDays: 20, items: minutes.mapValues { _ in item })
+        await source.attachBaseline(baseline)
+        await source.maybeFinalize(display: partial, minutes: minutes, trades: [:])
+        let history = ETFBasketHistoryService(settingsRepo: pair.repo, archiver: target, cloudSync: pair.syncB)
+        let worker = CountingWorker()
+        let monitor = ETFMonitor(worker: worker, history: history, now: { date }, marketStatus: { .closed })
+        await monitor.refreshIfNeeded()
+        let restored = monitor.board.display
+        XCTAssertEqual(restored.volumeBands?.coverage, 1)
+        XCTAssertEqual(restored.rows, full.rows)
+        XCTAssertEqual(restored.items[quotes[0].code]?.cumulative, full.items[quotes[0].code]?.cumulative)
+        XCTAssertEqual(restored.items[quotes[0].code]?.averageDays, 20)
+        let automatic = await worker.calls
+        XCTAssertEqual(automatic, 0)
+        await monitor.refresh()
+        let manual = await worker.calls
+        XCTAssertEqual(manual, 1)
+        XCTAssertEqual(monitor.board.display.day, day)
+
+        _ = try await pair.storeA.save(makeArchive(day: "2026-11-09", dayTotal: 2000))
+        await pair.syncA.syncNow()
+        let key = ETFBasketHistoryCloudSync.dayKey(day)
+        let compact = try ETFBasketHistoryCompression.decompress(XCTUnwrap(pair.kvStore.data(forKey: key)))
+        XCTAssertNil(compact.items)
+        XCTAssertNil(compact.baseline)
+        XCTAssertEqual(compact.coverageRatio, 1)
+        await pair.syncB.syncNow()
+        let retained = try await pair.storeB.load(day: day)
+        XCTAssertTrue(retained.hasPanel)
+        XCTAssertEqual(retained.baseline?.averageDays, 20)
+    }
+
+    @MainActor
+    func testCloseChecksUseShanghaiTradingDaysAndCatchUpOncePerWindow() throws {
+        let clock = MarketClock()
+        func check(_ stamp: String) throws -> String? {
+            ETFMonitor.closeCheck(at: try XCTUnwrap(ISO8601DateFormatter().date(from: stamp)), clock: clock)
+        }
+        XCTAssertNil(try check("2026-11-06T07:04:00Z"))
+        XCTAssertEqual(try check("2026-11-06T07:05:00Z"), "2026-11-06-905")
+        XCTAssertEqual(try check("2026-11-06T07:15:00Z"), "2026-11-06-915")
+        XCTAssertEqual(try check("2026-11-06T11:30:00Z"), "2026-11-06-930")
+        XCTAssertNil(try check("2026-11-07T11:30:00Z"))
+    }
 }

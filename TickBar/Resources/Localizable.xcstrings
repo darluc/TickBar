@@ -8001,13 +8001,109 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认关闭。通过 iCloud 键值存储双向同步已收盘的日数据（云端最多保留最近 90 个交易日）。"
+            "value": "默认关闭。通过 iCloud 键值存储双向同步已收盘的日数据（云端最多保留最近 90 个交易日，仅最新一天包含单只 ETF 分时与对比基准）。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Off by default. Syncs finalized daily sessions both ways via iCloud Key-Value Store (up to 90 recent sessions in iCloud)."
+            "value": "Off by default. Syncs finalized daily sessions both ways via iCloud Key-Value Store (up to 90 sessions, with per-ETF intraday data and baselines for the latest session only)."
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最新归档 %@ · 覆盖率 %.2f%% · %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest archive %@ · Coverage %.2f%% · %@"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次检查 iCloud %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last iCloud check %@"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.failed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud 检查失败"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud check failed"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.imported": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本次运行最近从 iCloud 导入 %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last imported from iCloud this run %@"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.sync": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即同步"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync now"
+          }
+        }
+      }
+    },
+    "settings.etfBasketHistory.fetch": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新获取行情"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetch market data again"
           }
         }
       }

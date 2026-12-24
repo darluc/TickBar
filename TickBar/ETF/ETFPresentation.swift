@@ -4,7 +4,7 @@ import Foundation
 /// (≤ 241 minutes, 49 curve points, 20 rows) and is cheap to compare, so an unchanged
 /// refresh publishes nothing and views never rescan data.
 struct ETFDisplay: Equatable, Sendable {
-    struct Row: Equatable, Sendable, Identifiable {
+    struct Row: Codable, Equatable, Sendable, Identifiable {
         let code: String
         let name: String
         let amountText: String
@@ -204,7 +204,7 @@ struct ETFDisplay: Equatable, Sendable {
 }
 
 /// Live intraday curves, bands, and comparison baselines for a single basket ETF.
-struct ETFItemDisplay: Equatable, Sendable {
+struct ETFItemDisplay: Codable, Equatable, Sendable {
     var code = ""
     var name = ""
     var total = 0.0
@@ -449,6 +449,7 @@ actor ETFWorker: ETFRefreshing {
     private var detailCaches: [String: StockVolumeDetailCache] = [:]
     private var detailRefreshSlot: [String: Int] = [:]
     private var tradesDay = ""
+    private var reconciledAtClose = Set<String>()
     private var quotes: [ETFQuote] = []
     private var minutes: [String: ETFMinuteSeries] = [:]
     private var bars: [String: [String: [Double?]]] = [:]
@@ -585,10 +586,14 @@ actor ETFWorker: ETFRefreshing {
                 trades = [:]
                 detailCaches = [:]
                 detailRefreshSlot = [:]
+                reconciledAtClose.removeAll()
                 tradesDay = displayDay
             }
             let candidates = ETFDescriptor.basket.filter { etf in
                 guard let series = nextMinutes[etf.code], series.day == displayDay, series.lastSlot >= 0 else { return false }
+                if fullDetails && series.lastSlot == ETFTime.lastSlot {
+                    return !reconciledAtClose.contains(etf.code) || cachedMinutes[etf.code]?.amount != series.amount
+                }
                 if detailCaches[etf.code] == nil { return true }
                 return series.lastSlot > (detailRefreshSlot[etf.code] ?? -1)
             }
@@ -630,6 +635,10 @@ actor ETFWorker: ETFRefreshing {
             }
         }
 
+        if let displayDay, baseline?.liveDay != displayDay, let historyArchiver,
+           let archived = await historyArchiver.session(day: displayDay)?.baseline {
+            baseline = archived
+        }
         let normalizedBaseline: ETFBaseline? = {
             guard let baseline else { return nil }
             let filled = baseline.fillingMinuteSeriesIfNeeded()
@@ -642,6 +651,11 @@ actor ETFWorker: ETFRefreshing {
 
         let display = ETFDisplay.build(quotes: quotes, minutes: minutes, baseline: normalizedBaseline,
                                        trades: tradesDay == displayDay ? trades : [:])
+        if display.liveSlot == ETFTime.lastSlot {
+            reconciledAtClose = Set(display.items.values.compactMap { item in
+                item.volumeBands?.coverage == 1 ? item.code : nil
+            })
+        }
         outcome.baselineMissing = !display.isEmpty && display.previous == nil
         outcome.display = display
         outcome.rateLimited = await service.gate.isCoolingDown()
@@ -649,7 +663,8 @@ actor ETFWorker: ETFRefreshing {
             await historyArchiver.maybeFinalize(
                 display: display,
                 minutes: minutes,
-                trades: tradesDay == displayDay ? trades : [:]
+                trades: tradesDay == displayDay ? trades : [:],
+                baseline: normalizedBaseline
             )
         }
         return outcome

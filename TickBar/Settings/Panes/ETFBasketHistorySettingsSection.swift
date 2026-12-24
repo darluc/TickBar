@@ -8,6 +8,8 @@ struct ETFBasketHistorySettingsSection: View {
     }
 
     let container: DependencyContainer
+    @State private var status = ""
+    @State private var busy = false
     @State private var enabled = false
     @State private var cloudSync = false
     @State private var retention = 90
@@ -39,6 +41,27 @@ struct ETFBasketHistorySettingsSection: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
 
+                if !status.isEmpty {
+                    Text(status).font(.caption).foregroundColor(.secondary)
+                }
+                HStack {
+                    if cloudSync {
+                        Button(L("settings.etfBasketHistory.sync")) {
+                            perform { await container.etfBasketHistory.syncWithCloudIfNeeded() }
+                        }
+                        .disabled(cloudBlockedReason != .none)
+                    }
+                    Button(L("settings.etfBasketHistory.fetch")) {
+                        perform { await container.etfMonitor.refresh() }
+                    }
+                    if busy { ProgressView().controlSize(.small) }
+                }
+                .disabled(busy)
+                .task(id: cloudSync) { await updateStatus() }
+                .onReceive(NotificationCenter.default.publisher(for: .tickbarETFBasketHistoryDidChange)) { _ in
+                    Task { await updateStatus() }
+                }
+
                 Picker(L("settings.etfBasketHistory.retention"), selection: $retention) {
                     Text("30").tag(30)
                     Text("90").tag(90)
@@ -50,7 +73,7 @@ struct ETFBasketHistorySettingsSection: View {
                 }
 
                 Button(L("settings.etfBasketHistory.clearLocal")) {
-                    Task { try? await container.etfBasketHistory.clearLocalHistory() }
+                    perform { try? await container.etfBasketHistory.clearLocalHistory() }
                 }
 
                 if cloudSync {
@@ -76,6 +99,32 @@ struct ETFBasketHistorySettingsSection: View {
             retention = container.settingsRepo.etfBasketHistoryRetentionDays
             refreshCloudBlockedReason()
         }
+    }
+
+    private func perform(_ action: @escaping () async -> Void) {
+        busy = true
+        Task {
+            await action()
+            await updateStatus()
+            busy = false
+        }
+    }
+
+    private func updateStatus() async {
+        let history = container.etfBasketHistory
+        var lines: [String] = []
+        if let day = await history.availableDays().max(), let archive = await history.archiver.session(day: day) {
+            lines.append(String(format: L("settings.etfBasketHistory.archive"), day, archive.coverageRatio * 100,
+                                archive.finalizedAt.formatted(date: .abbreviated, time: .standard)))
+        }
+        if cloudSync, let check = await history.cloudSync.lastCheck {
+            lines.append(String(format: L("settings.etfBasketHistory.check"), check.formatted(date: .abbreviated, time: .standard)))
+            if await history.cloudSync.lastCheckFailed { lines.append(L("settings.etfBasketHistory.failed")) }
+            if let imported = await history.cloudSync.lastImportedDay {
+                lines.append(String(format: L("settings.etfBasketHistory.imported"), imported))
+            }
+        }
+        status = lines.joined(separator: "\n")
     }
 
     private func refreshCloudBlockedReason() {

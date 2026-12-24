@@ -4,7 +4,6 @@ actor ETFBasketHistoryArchiver {
     private let store: ETFBasketHistoryStore
     private let cloudSync: ETFBasketHistoryCloudSync?
     private let preferences: () -> ETFBasketHistoryPreferences
-    private var finalizedDays = Set<String>()
 
     init(store: ETFBasketHistoryStore = ETFBasketHistoryStore(),
          cloudSync: ETFBasketHistoryCloudSync? = nil,
@@ -14,44 +13,43 @@ actor ETFBasketHistoryArchiver {
         self.preferences = preferences
     }
 
-    func maybeFinalize(display: ETFDisplay, minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]]) {
+    func maybeFinalize(display: ETFDisplay, minutes: [String: ETFMinuteSeries], trades: [String: [StockVolumeTrade]],
+                       baseline: ETFBaseline? = nil) async {
         guard preferences().isEnabled else { return }
         guard !display.isEmpty, display.quoteCount >= ETFDescriptor.basket.count,
               display.minuteCount >= ETFDescriptor.basket.count else { return }
         let day = display.day
-        guard !finalizedDays.contains(day) else { return }
-
-        let isFullSession = display.liveSlot >= ETFTime.lastSlot
-        let today = ETFTime.day(Date())
-        let closed = day < today || isFullSession
-        guard closed else { return }
-
-        Task { await self.finalize(display: display, minutes: minutes, trades: trades, day: day) }
-    }
-
-    private func finalize(display: ETFDisplay, minutes: [String: ETFMinuteSeries],
-                          trades: [String: [StockVolumeTrade]], day: String) async {
-        do {
-            if (try? await store.load(day: day)) != nil {
-                finalizedDays.insert(day)
-                return
-            }
-        } catch {}
-
+        guard display.liveSlot >= ETFTime.lastSlot else { return }
         let through = ETFTime.lastSlot
-        guard let archive = ETFBasketSessionArchive.build(
+        guard var archive = ETFBasketSessionArchive.build(
             minutes: minutes, trades: trades, day: day, throughSlot: through, dayTotal: display.total
         ) else { return }
 
         do {
-            _ = try await store.save(archive)
-            finalizedDays.insert(day)
+            archive.capture(display)
+            if baseline?.liveDay == day { archive.baseline = baseline }
+            guard try await store.saveImprovement(archive) else { return }
+            NotificationCenter.default.post(name: .tickbarETFBasketHistoryDidChange, object: nil)
             let retention = preferences().retentionDays
             try await store.prune(keepingLast: retention)
             if let cloudSync { await cloudSync.pushFinalizedDay(day) }
         } catch {
             Log.db.error("etf basket history finalize failed: \(String(describing: error), privacy: .public)")
         }
+    }
+
+    func attachBaseline(_ baseline: ETFBaseline) async {
+        guard preferences().isEnabled, var archive = try? await store.load(day: baseline.liveDay),
+              archive.hasPanel else { return }
+        archive.baseline = baseline
+        if (try? await store.saveImprovement(archive)) == true {
+            await cloudSync?.pushFinalizedDay(baseline.liveDay)
+        }
+    }
+
+    func session(day: String) async -> ETFBasketSessionArchive? {
+        guard preferences().isEnabled else { return nil }
+        return try? await store.load(day: day)
     }
 
     func loadHistoricalDisplay(day: String) async -> ETFDisplay? {
@@ -71,6 +69,5 @@ actor ETFBasketHistoryArchiver {
 
     func deleteAllLocal() async throws {
         try await store.deleteAllLocal()
-        finalizedDays.removeAll()
     }
 }

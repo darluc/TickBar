@@ -61,6 +61,16 @@ actor ETFBasketHistoryStore {
         cachedIndex = index
     }
 
+    func saveImprovement(_ candidate: ETFBasketSessionArchive) throws -> Bool {
+        var archive = candidate
+        if let old = try? load(day: candidate.sessionDay) {
+            if archive.baseline == nil { archive.baseline = old.baseline }
+            guard archive.improves(old) else { return false }
+        }
+        _ = try save(archive)
+        return true
+    }
+
     func save(_ archive: ETFBasketSessionArchive) throws -> ETFBasketHistoryIndexEntry {
         try ensureDirectories()
         let fileName = ETFBasketHistoryPaths.dayFileName(archive.sessionDay)
@@ -88,6 +98,7 @@ actor ETFBasketHistoryStore {
     }
 
     func importCompressedDay(sessionDay: String, blob: Data, archive: ETFBasketSessionArchive, syncedAt: Date) throws {
+        if let old = try? load(day: sessionDay), !archive.improves(old) { return }
         try ensureDirectories()
         let fileName = ETFBasketHistoryPaths.dayFileName(sessionDay)
         let url = try dayURL(fileName)

@@ -9,6 +9,7 @@ final class ETFBasketHistoryService {
     let archiver: ETFBasketHistoryArchiver
     let cloudSync: ETFBasketHistoryCloudSync
     private let settingsRepo: SettingsRepository
+    var onImport: (() async -> Void)?
     private var externalObserver: NSObjectProtocol?
 
     init(settingsRepo: SettingsRepository,
@@ -73,6 +74,7 @@ final class ETFBasketHistoryService {
         guard preferences.cloudSyncEnabled else { return }
         let changed = await cloudSync.syncNow()
         if changed {
+            await onImport?()
             NotificationCenter.default.post(name: .tickbarETFBasketHistoryDidChange, object: nil)
         }
     }

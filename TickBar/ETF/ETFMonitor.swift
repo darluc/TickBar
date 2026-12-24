@@ -41,6 +41,9 @@ final class ETFMonitor: ObservableObject {
     @Published private(set) var status = ETFStatus()
     let board = ETFBoard()
 
+    private let history: ETFBasketHistoryService?
+    private let clock: MarketClock
+    private var lastCloseCheck: String?
     private let worker: ETFRefreshing
     private let marketStatus: () -> MarketStatus
     private let interval: TimeInterval
@@ -66,15 +69,21 @@ final class ETFMonitor: ObservableObject {
     private var lastMCPRefreshAttempt: Date?
 
     init(worker: ETFRefreshing = ETFWorker(), clock: MarketClock = MarketClock(),
+         history: ETFBasketHistoryService? = nil,
          interval: TimeInterval = 60,
          backgroundInterval: TimeInterval = ETFMonitor.defaultBackgroundInterval,
          now: @escaping () -> Date = Date.init,
          marketStatus: (() -> MarketStatus)? = nil) {
         self.worker = worker
+        self.clock = clock
+        self.history = history
         self.marketStatus = marketStatus ?? { clock.status(.a) }
         self.interval = interval
         self.backgroundInterval = backgroundInterval
         self.now = now
+        history?.onImport = { [weak self] in
+            _ = await self?.restoreClosedSession()
+        }
     }
 
     deinit {
@@ -167,6 +176,7 @@ final class ETFMonitor: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.sleeping = false
+                await self?.history?.syncWithCloudIfNeeded()
                 self?.wakeBackgroundLoop()
             }
         })
@@ -215,7 +225,11 @@ final class ETFMonitor: ObservableObject {
     private func runBackground() async {
         let idleCheck = min(30.0, max(backgroundInterval, 0.01))
         while !Task.isCancelled {
-            if shouldRunBackgroundRefreshNow() {
+            if !paused, !sleeping, !offline, !refreshing, history?.preferences.isEnabled == true,
+               let check = Self.closeCheck(at: now(), clock: clock), check != lastCloseCheck {
+                lastCloseCheck = check
+                await refresh(mode: .background)
+            } else if shouldRunBackgroundRefreshNow() {
                 lastBackgroundAttempt = now()
                 await refresh(mode: .background)
                 if Task.isCancelled { return }
@@ -253,16 +267,65 @@ final class ETFMonitor: ObservableObject {
             return idleCheck
         }
         let elapsed = max(0, now().timeIntervalSince(anchor))
-        return max(backgroundPollDelay - elapsed, 0.01)
+        return min(idleCheck, max(backgroundPollDelay - elapsed, 0.01))
     }
 
+    static func closeCheck(at date: Date, clock: MarketClock) -> String? {
+        let calendar = MarketClock.gregorianCalendar(for: Market.a.timeZone)
+        let minute = calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        guard let checkpoint = [905, 915, 930].last(where: { minute >= $0 }),
+              let morning = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: date),
+              clock.status(.a, at: morning) == .open else { return nil }
+        return "\(ETFTime.day(date))-\(checkpoint)"
+    }
+
+    private func closedDay() -> String? {
+        guard history?.preferences.isEnabled == true, marketStatus() == .closed else { return nil }
+        let calendar = MarketClock.gregorianCalendar(for: Market.a.timeZone)
+        let date = now()
+        for offset in 0...7 {
+            guard let day = calendar.date(byAdding: .day, value: -offset, to: date),
+                  let close = calendar.date(bySettingHour: 15, minute: 0, second: 0, of: day),
+                  close <= date, clock.status(.a, at: close) == .open else { continue }
+            return ETFTime.day(day)
+        }
+        return nil
+    }
+
+    private func restoreClosedSession() async -> Bool {
+        guard let day = closedDay(), let archive = await history?.archiver.session(day: day), archive.hasPanel,
+              !Task.isCancelled, day == closedDay() else { return false }
+        let display = archive.toDisplay()
+        let coverage = archive.coverageRatio
+        if board.display.isEmpty || board.display.day < day ||
+            (board.display.day == day && coverage >= (board.display.volumeBands?.coverage ?? 0)) {
+            board.display = display
+            problems = []
+            fallbackStatus = ""
+            publishStatus()
+        }
+        return coverage >= 0.99 && display.items.values.allSatisfy { $0.volumeBands != nil }
+    }
+
+    func refreshIfNeeded() async { await refresh(mode: .foreground) }
     func refresh() async { await refresh(mode: .manual) }
 
     private func refresh(mode: RefreshMode) async {
         guard !refreshing else { return }
         refreshing = true
         publishStatus()
-        let outcome = await worker.refresh(fullDetails: mode == .background)
+        let closing = closedDay() != nil
+        if closing && mode != .manual {
+            await history?.syncWithCloudIfNeeded()
+            let complete = await restoreClosedSession()
+            if complete || Task.isCancelled || paused || offline || sleeping {
+                refreshing = false
+                publishStatus()
+                if complete && !paused && !offline && !sleeping && !Task.isCancelled { resumeBaselineIfNeeded() }
+                return
+            }
+        }
+        let outcome = await worker.refresh(fullDetails: mode == .background || closing)
         refreshing = false
         // A cancelled run (panel closed mid-request) holds partial results; drop them.
         guard !Task.isCancelled else {
@@ -277,7 +340,10 @@ final class ETFMonitor: ObservableObject {
         // Keep the last complete session visible while a new day's basket is incomplete.
         let incompleteRollover = !current.isEmpty && next.day > current.day &&
             (next.quoteCount < ETFDescriptor.basket.count || next.minuteCount < ETFDescriptor.basket.count)
-        if !incompleteRollover && next != current { board.display = next }
+        let keepArchive = closing && !current.isEmpty && (next.day < current.day ||
+            (next.day == current.day && (next.liveSlot < current.liveSlot ||
+                (next.volumeBands?.coverage ?? 0) < (current.volumeBands?.coverage ?? 0))))
+        if !keepArchive && !incompleteRollover && next != current { board.display = next }
         if outcome.reachedServer { lastSuccess = now() }
         problems = outcome.problems
         if incompleteRollover { problems.append(L("etf.error.rollover", comment: "新交易日数据不完整，保留上一交易日")) }
@@ -295,10 +361,10 @@ final class ETFMonitor: ObservableObject {
         case .foreground:
             shouldStartBaseline = !paused && isPanelVisible
         case .background:
-            shouldStartBaseline = !paused && isBackgroundPolling && marketStatus() == .open
+            shouldStartBaseline = !paused && isBackgroundPolling && (marketStatus() == .open || closing)
         }
-        if !incompleteRollover, outcome.baselineMissing, !next.day.isEmpty, shouldStartBaseline {
-            startBaseline(for: next.day)
+        if !incompleteRollover, outcome.baselineMissing, shouldStartBaseline {
+            resumeBaselineIfNeeded()
         }
     }
 
@@ -323,6 +389,7 @@ final class ETFMonitor: ObservableObject {
                 display.applyBaseline(result)
                 if display != self.board.display { self.board.display = display }
                 self.baselineFailureDay = ""
+                await self.history?.archiver.attachBaseline(result)
                 self.problems.removeAll { $0 == L("etf.error.baseline", comment: "对比曲线暂不可用") }
             } else {
                 // Only report missing curves once an attempt has actually failed; before

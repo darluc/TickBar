@@ -2,7 +2,7 @@ import Foundation
 
 /// Basket-level turnover split by `StockVolumeBand`, using today's trade-detail snapshot.
 /// Reconciles each minute's detail volume to the minute series; sums amounts in CNY.
-struct ETFBasketVolumeClassification: Equatable, Sendable {
+struct ETFBasketVolumeClassification: Codable, Equatable, Sendable {
     /// Amounts in yuan: large / medium / small.
     var amounts: [Double] = [0, 0, 0]
     /// Active buy (`side == 2`) and sell (`side == 1`) amounts in yuan: large / medium / small.
