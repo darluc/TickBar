@@ -9,6 +9,64 @@ final class TencentStockVolumeTests: XCTestCase {
         return (session, HTTPClient(session: session, defaultHeaders: ["X-Volume-Fixture": scenario]))
     }
 
+    func test501SkipsRetryAndUsesSinaDuringCooldown() async throws {
+        let (session, http) = session("sina")
+        defer { session.invalidateAndCancel() }
+        let service = StockVolumeService(http: http, gate: ETFRequestGate(spacing: 0))
+        for _ in 0..<2 {
+            let value = try await service.minutes(symbol: .init(code: "000001", market: .a))
+            XCTAssertEqual(value.source, .sina)
+            XCTAssertEqual(value.day, "2026-11-12")
+            XCTAssertEqual(value.volumes, [1: 100, 240: 10.5])
+        }
+        XCTAssertEqual(TencentVolumeProtocol.count(scenario: "sina", key: "push2.eastmoney.com"), 1)
+        XCTAssertEqual(TencentVolumeProtocol.count(scenario: "sina", key: "web.ifzq.gtimg.cn"), 1)
+        XCTAssertEqual(TencentVolumeProtocol.count(scenario: "sina", key: "quotes.sina.cn"), 2)
+    }
+
+    func testAllMinuteSourcesFailWithAttributedErrors() async throws {
+        let (session, http) = session("offline")
+        defer { session.invalidateAndCancel() }
+        do {
+            _ = try await StockVolumeService(http: http).minutes(symbol: .init(code: "000001", market: .a))
+            XCTFail("Expected a combined error")
+        } catch let failure as StockFeedFailure {
+            for source in [StockVolumeSource.eastMoney, .tencent, .sina] {
+                XCTAssertTrue(failure.message.contains(source.title + " HTTP 501"))
+            }
+        }
+    }
+
+    func testPrimaryReturnsAfterCooldown() async {
+        let route = StockFeedRoute()
+        let now = Date()
+        await route.record(.eastMoney, failed: true, now: now)
+        let before = await route.order([.eastMoney, .tencent], now: now.addingTimeInterval(299))
+        let after = await route.order([.eastMoney, .tencent], now: now.addingTimeInterval(300))
+        XCTAssertEqual(before, [.tencent, .eastMoney])
+        XCTAssertEqual(after, [.eastMoney, .tencent])
+    }
+
+    func testDetailOutageKeepsMinutesRetriesUnchangedSlotAndRestoresCache() async throws {
+        let (session, http) = session("recover")
+        defer { session.invalidateAndCancel() }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let worker = StockVolumeWorker(service: StockVolumeService(http: http, gate: ETFRequestGate(spacing: 0)), cacheDirectory: directory)
+        let symbol = SymbolID(code: "000001", market: .a)
+        let partial = try await worker.fetch(symbol: symbol, forceDetails: false)
+        XCTAssertEqual(partial.total, 200)
+        XCTAssertEqual(partial.covered, 0)
+        XCTAssertTrue(partial.minutes.allSatisfy { $0.quality == .unknown && $0.netAmount == nil })
+        XCTAssertTrue(try XCTUnwrap(partial.detailWarning).contains("HTTP 501"))
+        let recovered = try await worker.fetch(symbol: symbol, forceDetails: false)
+        XCTAssertNil(recovered.detailWarning)
+        XCTAssertEqual(recovered.coverage, 1)
+        let fresh = StockVolumeWorker(cacheDirectory: directory)
+        let restored = await fresh.restore(symbol)
+        XCTAssertEqual(restored, recovered)
+    }
+
     func testInfoRequiresMatchingSymbolAndReturnsTradingDate() throws {
         let info = try TencentStockVolumeService.parseInfo(
             "v_detail_time_sz000001=[20261112,\"09:25:00~09:30:00|09:31:00~09:31:00\"];", symbol: "sz000001")
@@ -118,10 +176,20 @@ private final class TencentVolumeProtocol: URLProtocol {
         let page = query["p"] ?? ""
         Self.lock.lock()
         Self.requests[scenario, default: [:]]["\(action)-\(page)", default: 0] += 1
+        Self.requests[scenario, default: [:]][url.host!, default: 0] += 1
+        let infoCalls = Self.requests[scenario]?["info-"] ?? 0
         Self.lock.unlock()
         var status = 200
         let body: String
-        if url.host == "push2.eastmoney.com" {
+        if scenario == "offline" {
+            status = 501
+            body = "unavailable"
+        } else if url.host == "quotes.sina.cn" {
+            body = #"[{"day":"2026-11-11 15:00:00","volume":"100"},{"day":"2026-11-12 09:31:00","volume":"10000"},{"day":"2026-11-12 15:00:00","volume":"1050"}]"#
+        } else if scenario == "sina" || (scenario == "recover" && (url.path.contains("details") || (action == "info" && infoCalls == 1))) {
+            status = 501
+            body = "unavailable"
+        } else if url.host == "push2.eastmoney.com" {
             if url.path.contains("details") || scenario == "both" {
                 status = 502
                 body = "unavailable"

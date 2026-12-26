@@ -134,14 +134,18 @@ struct StockVolumePanel: View {
     private func content(_ display: StockVolumeDisplay) -> some View {
         kpiCards(display)
 
-        if display.inconsistentMinutes > 0 {
+        if monitor.showingCache {
+            Label(L("volume.cached"), systemImage: "clock").foregroundStyle(.orange)
+        } else if let warning = display.detailWarning {
+            Text("\(display.minuteSource.title) · \(warning)").font(.caption).foregroundStyle(.orange)
+        } else if display.inconsistentMinutes > 0 {
             Label(L("volume.gaps"), systemImage: "exclamationmark.triangle")
                 .font(.system(size: 10))
                 .foregroundStyle(.orange)
         }
 
         chartCard(display)
-        summaryTable(display)
+        if display.covered > 0 { summaryTable(display) }
     }
 
     private func kpiCards(_ display: StockVolumeDisplay) -> some View {
@@ -374,7 +378,7 @@ struct StockVolumePanel: View {
     }
 
     private var footerStatusColor: Color {
-        if monitor.error != nil { return .orange }
+        if monitor.error != nil || monitor.showingCache || monitor.display?.detailWarning != nil { return .orange }
         if monitor.paused { return .secondary }
         return Color(red: 0.04, green: 0.66, blue: 0.35)
     }
@@ -383,6 +387,8 @@ struct StockVolumePanel: View {
         if let error = monitor.error, monitor.display != nil {
             return "\(L("volume.keptPrevious")) \(error)"
         }
+        if monitor.showingCache { return L("volume.cached") }
+        if let warning = monitor.display?.detailWarning { return warning }
         if monitor.paused {
             return L("volume.paused")
         }

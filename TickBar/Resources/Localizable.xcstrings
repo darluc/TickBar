@@ -737,6 +737,86 @@
         }
       }
     },
+    "volume.source.sina": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新浪"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sina"
+          }
+        }
+      }
+    },
+    "volume.source.unavailable": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无明细"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details unavailable"
+          }
+        }
+      }
+    },
+    "volume.minutesFeed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分时获取失败"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minute data unavailable"
+          }
+        }
+      }
+    },
+    "volume.detailsFeed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成交明细获取失败，未核实部分保留为未知"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trade details unavailable, unverified volume remains unclassified"
+          }
+        }
+      }
+    },
+    "volume.cached": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在显示本地缓存，数据可能已过时"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing cached data that may be out of date"
+          }
+        }
+      }
+    },
     "volume.sources": {
       "localizations": {
         "zh-Hans": {

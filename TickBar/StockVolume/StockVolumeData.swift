@@ -23,13 +23,13 @@ struct StockVolumeTrade: Equatable, Sendable {
     var band: StockVolumeBand { .classify(amount: estimatedAmount) }
 }
 
-enum StockVolumeQuality: String, Sendable {
+enum StockVolumeQuality: String, Codable, Sendable {
     case exact, partial, estimated, unknown
 
     var title: String { L("volume.quality.\(rawValue)") }
 }
 
-struct StockVolumeMinute: Equatable, Identifiable, Sendable {
+struct StockVolumeMinute: Codable, Equatable, Identifiable, Sendable {
     let slot: Int
     let total: Double
     var classified = [Double](repeating: 0, count: 3)
@@ -59,7 +59,7 @@ struct StockVolumeMinute: Equatable, Identifiable, Sendable {
     var netAmount: Double? { missing == 0 ? buyAmount - sellAmount : nil }
 }
 
-struct StockVolumeSummary: Equatable, Sendable {
+struct StockVolumeSummary: Codable, Equatable, Sendable {
     var hands: Double = 0
     var buy: Double = 0
     var sell: Double = 0
@@ -67,18 +67,19 @@ struct StockVolumeSummary: Equatable, Sendable {
     var net: Double { buy - sell }
 }
 
-enum StockVolumeSource: String, Sendable {
-    case eastMoney, tencent
+enum StockVolumeSource: String, Codable, Sendable {
+    case eastMoney, tencent, sina, unavailable
     var title: String { L("volume.source.\(rawValue)") }
 }
 
-struct StockVolumeDisplay: Equatable, Sendable {
+struct StockVolumeDisplay: Codable, Equatable, Sendable {
     let day: String
     let minuteSource: StockVolumeSource
     let detailSource: StockVolumeSource
     let throughSlot: Int
     let minutes: [StockVolumeMinute]
     let summaries: [StockVolumeSummary]
+    var detailWarning: String?
     var total: Double { minutes.reduce(0) { $0 + $1.total } }
     var covered: Double { summaries.reduce(0) { $0 + $1.hands } }
     var coverage: Double { total > 0 ? covered / total : 0 }
@@ -224,7 +225,7 @@ struct StockVolumeDisplay: Equatable, Sendable {
             let chosen: StockVolumeMinute?
             if let candidate, candidate.missing == 0 {
                 chosen = candidate
-            } else if let fallback, fallback.missing == 0 {
+            } else if let fallback, fallback.missing == 0 || fallback.covered > (candidate?.covered ?? 0) {
                 chosen = fallback
             } else {
                 chosen = candidate ?? fallback
@@ -242,7 +243,7 @@ struct StockVolumeDisplay: Equatable, Sendable {
             }
         }
         return Self(day: incoming.day, minuteSource: incoming.minuteSource, detailSource: incoming.detailSource,
-                    throughSlot: through, minutes: minutes, summaries: summaries)
+                    throughSlot: through, minutes: minutes, summaries: summaries, detailWarning: incoming.detailWarning)
     }
 }
 
@@ -316,10 +317,31 @@ protocol StockVolumeSnapshotFetching: Sendable {
     func details(symbol: SymbolID, cachedRows: [String]) async throws -> StockVolumeDetailSnapshot
 }
 
+struct StockFeedFailure: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Independent per-leg cooldowns. A cooling provider remains a last resort if all alternatives fail.
+actor StockFeedRoute {
+    private var retryAt: [StockVolumeSource: Date] = [:]
+
+    func order(_ sources: [StockVolumeSource], now: Date = Date()) -> [StockVolumeSource] {
+        let ready = sources.filter { (retryAt[$0] ?? .distantPast) <= now }
+        return ready + sources.filter { !ready.contains($0) }
+    }
+
+    func record(_ source: StockVolumeSource, failed: Bool, now: Date = Date()) {
+        retryAt[source] = failed ? now.addingTimeInterval(300) : nil
+    }
+}
+
 struct StockVolumeService: StockVolumeFetching, StockVolumeSnapshotFetching {
     let http: HTTPClient
     let gate: ETFRequestGate
     private let tencent: TencentStockVolumeService
+    private let minuteRoute = StockFeedRoute()
+    private let detailRoute = StockFeedRoute()
     init(http: HTTPClient = HTTPClient(defaultHeaders: ["Referer": "https://quote.eastmoney.com/"]),
          gate: ETFRequestGate = ETFRequestGate()) {
         self.http = http
@@ -359,7 +381,7 @@ struct StockVolumeService: StockVolumeFetching, StockVolumeSnapshotFetching {
         guard let http = error as? HTTPError else { return false }
         switch http {
         case .transport: return true
-        case .badStatus(let status): return status >= 500
+        case .badStatus(let status): return status >= 500 && status != 501
         case .rateLimited, .decoding: return false
         }
     }
@@ -370,23 +392,62 @@ struct StockVolumeService: StockVolumeFetching, StockVolumeSnapshotFetching {
         return try Self.build(minutes: try await minuteLeg, details: try await detailLeg)
     }
 
-    func minutes(symbol: SymbolID) async throws -> StockVolumeMinuteSnapshot {
-        guard Self.supports(symbol), let secid = SymbolEncoder.eastMoney(symbol) else {
-            throw StockVolumeError.unsupported
-        }
-        do {
-            let data = try await request(path: "trends2", query: [
-                "secid": secid, "fields1": "f1,f2,f3,f4,f5,f6,f7",
-                "fields2": "f51,f52,f53,f54,f55,f56,f57,f58", "ndays": "1", "iscr": "0"
-            ])
-            let reference = try Self.parseMinutes(data, code: symbol.code)
-            return StockVolumeMinuteSnapshot(day: reference.day, volumes: reference.volumes, source: .eastMoney)
-        } catch {
+    private func routed<Value>(_ route: StockFeedRoute, sources: [StockVolumeSource], label: String,
+                               fetch: (StockVolumeSource) async throws -> Value) async throws -> Value {
+        var failures: [String] = []
+        for source in await route.order(sources) {
             try Task.checkCancellation()
-            guard let code = SymbolEncoder.tencent(symbol) else { throw StockVolumeError.unsupported }
-            let reference = try await tencent.fetchMinutes(symbol: code)
-            return StockVolumeMinuteSnapshot(day: reference.day, volumes: reference.volumes, source: .tencent)
+            do {
+                let result = try await fetch(source)
+                await route.record(source, failed: false)
+                return result
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+                await route.record(source, failed: true)
+                let reason = (error as? HTTPError)?.description ?? error.localizedDescription
+                failures.append("\(source.title) \(reason)")
+            }
         }
+        throw StockFeedFailure(message: label + " · " + failures.joined(separator: " / "))
+    }
+
+    func minutes(symbol: SymbolID) async throws -> StockVolumeMinuteSnapshot {
+        guard Self.supports(symbol), let secid = SymbolEncoder.eastMoney(symbol),
+              let code = SymbolEncoder.tencent(symbol) else { throw StockVolumeError.unsupported }
+        return try await routed(minuteRoute, sources: [.eastMoney, .tencent, .sina], label: L("volume.minutesFeed")) { source in
+            let reference: (day: String, volumes: [Int: Double])
+            switch source {
+            case .eastMoney:
+                let data = try await request(path: "trends2", query: [
+                    "secid": secid, "fields1": "f1,f2,f3,f4,f5,f6,f7",
+                    "fields2": "f51,f52,f53,f54,f55,f56,f57,f58", "ndays": "1", "iscr": "0"
+                ])
+                reference = try Self.parseMinutes(data, code: symbol.code)
+            case .tencent:
+                reference = try await tencent.fetchMinutes(symbol: code)
+            case .sina:
+                let url = URL(string: "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=\(code)&scale=1&ma=no&datalen=241")!
+                let data = try await http.fetchData(url: url, headers: ["Referer": "https://finance.sina.com.cn/"], timeout: 15)
+                reference = try Self.parseSinaMinutes(data)
+            case .unavailable: throw StockVolumeError.unsupported
+            }
+            return StockVolumeMinuteSnapshot(day: reference.day, volumes: reference.volumes, source: source)
+        }
+    }
+
+    static func parseSinaMinutes(_ data: Data) throws -> (day: String, volumes: [Int: Double]) {
+        struct Bar: Decodable { let day: String; let volume: String }
+        var day = ""
+        var volumes: [Int: Double] = [:]
+        for bar in try JSONDecoder().decode([Bar].self, from: data) {
+            guard bar.day.hasSuffix(":00"), let time = ETFTime.parse(bar.day.dropLast(3)),
+                  let shares = Double(bar.volume), shares.isFinite, shares >= 0 else { continue }
+            if time.day > day { day = String(time.day); volumes.removeAll() }
+            if time.day == day { volumes[time.slot] = shares / 100 }
+        }
+        guard !volumes.isEmpty else { throw StockVolumeError.noTrades }
+        return (day, volumes)
     }
 
     func details(symbol: SymbolID, cachedRows: [String]) async throws -> StockVolumeDetailSnapshot {
@@ -401,7 +462,13 @@ struct StockVolumeService: StockVolumeFetching, StockVolumeSnapshotFetching {
         guard Self.supports(symbol), let secid = SymbolEncoder.eastMoney(symbol) else {
             throw StockVolumeError.unsupported
         }
-        do {
+        return try await routed(detailRoute, sources: [.eastMoney, .tencent], label: L("volume.detailsFeed")) { source in
+            if source == .tencent {
+                guard let code = SymbolEncoder.tencent(symbol) else { throw StockVolumeError.unsupported }
+                let snapshot = try await tencent.fetchDetails(symbol: code)
+                guard !snapshot.trades.isEmpty else { throw StockVolumeError.noTrades }
+                return StockVolumeDetailSnapshot(day: snapshot.day, trades: snapshot.trades, rows: [], source: source)
+            }
             let data = try await request(path: "details", query: [
                 "secid": secid, "fields1": "f1,f2,f3,f4,f5",
                 "fields2": "f51,f52,f53,f54,f55", "pos": "-100000", "iscca": "1"
@@ -410,12 +477,6 @@ struct StockVolumeService: StockVolumeFetching, StockVolumeSnapshotFetching {
             cache.merge(incoming: incoming)
             guard !cache.trades.isEmpty else { throw StockVolumeError.noTrades }
             return StockVolumeDetailSnapshot(day: nil, trades: cache.trades, rows: cache.rows, source: .eastMoney)
-        } catch {
-            try Task.checkCancellation()
-            guard let code = SymbolEncoder.tencent(symbol) else { throw StockVolumeError.unsupported }
-            let snapshot = try await tencent.fetchDetails(symbol: code)
-            guard !snapshot.trades.isEmpty else { throw StockVolumeError.noTrades }
-            return StockVolumeDetailSnapshot(day: snapshot.day, trades: snapshot.trades, rows: [], source: .tencent)
         }
     }
 
@@ -615,32 +676,103 @@ actor StockVolumeWorker: StockVolumeFetching {
     private var detailSlot = -1
     private var latest: StockVolumeDisplay?
 
-    init(service: any StockVolumeSnapshotFetching = StockVolumeService()) {
+    private struct CachedSession: Codable {
+        let code: String
+        let savedAt: Date
+        let display: StockVolumeDisplay
+    }
+
+    private let cacheDirectory: URL?
+
+    init(service: any StockVolumeSnapshotFetching = StockVolumeService(),
+         cacheDirectory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("TickBar/StockVolume/v1", isDirectory: true)) {
         self.service = service
+        self.cacheDirectory = cacheDirectory
+    }
+
+    private func cacheURL(_ symbol: SymbolID) -> URL? {
+        guard StockVolumeService.supports(symbol) else { return nil }
+        return cacheDirectory?.appendingPathComponent(symbol.code + ".json")
+    }
+
+    func restore(_ symbol: SymbolID) -> StockVolumeDisplay? {
+        guard latest == nil, let url = cacheURL(symbol), let data = try? Data(contentsOf: url),
+              let cached = try? JSONDecoder().decode(CachedSession.self, from: data),
+              cached.code == symbol.code, cached.savedAt <= Date(),
+              cached.savedAt.timeIntervalSince1970 > 0 else { return nil }
+        let value = cached.display
+        guard value.summaries.count == 3, !value.minutes.isEmpty,
+              (0...ETFTime.lastSlot).contains(value.throughSlot),
+              value.minutes.allSatisfy({ (0...value.throughSlot).contains($0.slot) && $0.classified.count == 3 &&
+                  $0.buyAmounts.count == 3 && $0.sellAmounts.count == 3 && $0.neutralAmounts.count == 3 }) else { return nil }
+        day = value.day
+        self.symbol = symbol
+        latest = value
+        return value
     }
 
     func fetch(symbol: SymbolID, forceDetails: Bool) async throws -> StockVolumeDisplay {
-        guard latest != nil else {
-            // First load, or the first round after a trading-day change: both legs in parallel.
+        let previous = latest
+        let result = try await fetchLive(symbol: symbol, forceDetails: forceDetails)
+        try Task.checkCancellation()
+        if previous != result, let directory = cacheDirectory, let url = cacheURL(symbol),
+           let data = try? JSONEncoder().encode(CachedSession(code: symbol.code, savedAt: Date(), display: result)) {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+        return result
+    }
+
+    private func fetchLive(symbol: SymbolID, forceDetails: Bool) async throws -> StockVolumeDisplay {
+        if latest == nil {
             let service = self.service
-            async let minuteLeg = service.minutes(symbol: symbol)
             async let detailLeg = service.details(symbol: symbol, cachedRows: [])
-            return try publish(minutes: try await minuteLeg, details: try await detailLeg, symbol: symbol)
+            let minutes = try await service.minutes(symbol: symbol)
+            do {
+                return try publish(minutes: minutes, details: try await detailLeg, symbol: symbol)
+            } catch {
+                return try publishMinutes(minutes, symbol: symbol, error: error)
+            }
         }
         let minutes = try await service.minutes(symbol: symbol)
+        if self.symbol == symbol && minutes.day < day { throw StockVolumeError.dateMismatch }
         if day != minutes.day || self.symbol != symbol { reset(minutes: minutes, symbol: symbol) }
         if !forceDetails, let latest, detailSlot >= minutes.lastSlot { return latest }
-        let details: StockVolumeDetailSnapshot
-        if let realService = service as? StockVolumeService {
-            var nextCache = detailCache
-            details = try await realService.details(symbol: symbol, cache: &nextCache)
-            if details.source == .eastMoney {
-                detailCache = nextCache
+        do {
+            let details: StockVolumeDetailSnapshot
+            if let realService = service as? StockVolumeService {
+                var nextCache = detailCache
+                details = try await realService.details(symbol: symbol, cache: &nextCache)
+                if details.source == .eastMoney { detailCache = nextCache }
+            } else {
+                details = try await service.details(symbol: symbol, cachedRows: detailCache.rows)
             }
-        } else {
-            details = try await service.details(symbol: symbol, cachedRows: detailCache.rows)
+            return try publish(minutes: minutes, details: details, symbol: symbol)
+        } catch {
+            return try publishMinutes(minutes, symbol: symbol, error: error)
         }
-        return try publish(minutes: minutes, details: details, symbol: symbol)
+    }
+
+    private func publishMinutes(_ snapshot: StockVolumeMinuteSnapshot, symbol: SymbolID, error: Error) throws -> StockVolumeDisplay {
+        try Task.checkCancellation()
+        if error is CancellationError { throw error }
+        let through = snapshot.lastSlot == ETFTime.lastSlot ? snapshot.lastSlot : snapshot.lastSlot - 1
+        guard through >= 0 else { throw error }
+        let minutes = (0...through).compactMap { slot -> StockVolumeMinute? in
+            guard let total = snapshot.volumes[slot] else { return nil }
+            return StockVolumeMinute(slot: slot, total: total, quality: .unknown)
+        }
+        guard !minutes.isEmpty else { throw error }
+        if self.symbol != symbol || day != snapshot.day { reset(minutes: snapshot, symbol: symbol) }
+        detailSlot = -1 // Retry even if the reference minute has not advanced.
+        let incoming = StockVolumeDisplay(day: snapshot.day, minuteSource: snapshot.source, detailSource: .unavailable,
+                                          throughSlot: through, minutes: minutes,
+                                          summaries: Array(repeating: StockVolumeSummary(), count: 3),
+                                          detailWarning: error.localizedDescription)
+        let merged = StockVolumeDisplay.merging(previous: latest, incoming)
+        latest = merged
+        return merged
     }
 
     private func reset(minutes: StockVolumeMinuteSnapshot, symbol: SymbolID) {

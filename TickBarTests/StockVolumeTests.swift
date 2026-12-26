@@ -324,7 +324,7 @@ final class StockVolumeWorkerTests: XCTestCase {
 
     func testDetailsAreSkippedUntilTheMinuteSeriesAdvancesAndManualRefreshForces() async throws {
         let fixture = SnapshotFixture()
-        let worker = StockVolumeWorker(service: fixture)
+        let worker = StockVolumeWorker(service: fixture, cacheDirectory: nil)
         _ = try await worker.fetch(symbol: symbol, forceDetails: false)
         var calls = await fixture.detailCalls
         XCTAssertEqual(calls, 1)

@@ -7,6 +7,7 @@ final class StockVolumeMonitor: ObservableObject {
     let symbol: SymbolID
     let name: String
     @Published private(set) var display: StockVolumeDisplay?
+    @Published private(set) var showingCache = false
     @Published private(set) var updated: Date?
     @Published private(set) var error: String?
     @Published private(set) var refreshing = false
@@ -73,12 +74,18 @@ final class StockVolumeMonitor: ObservableObject {
                 if Task.isCancelled && self.visible && !self.paused { self.refreshNow(forceDetails: forceDetails) }
             }
             do {
+                if self.display == nil, let worker = self.worker as? StockVolumeWorker,
+                   let cached = await worker.restore(self.symbol), self.visible, !Task.isCancelled {
+                    self.display = cached
+                    self.showingCache = true
+                }
                 let value = try await self.worker.fetch(symbol: self.symbol, forceDetails: forceDetails)
                 guard !Task.isCancelled, self.visible else { return }
                 if self.display != value { self.display = value }
+                self.showingCache = false
                 self.updated = Date()
                 self.error = nil
-                self.backoff = 0
+                self.backoff = value.detailWarning == nil ? 0 : min(max(self.backoff * 2, 60), 600)
             } catch {
                 guard !Task.isCancelled, self.visible else { return }
                 self.error = (error as? HTTPError)?.description ?? error.localizedDescription
@@ -90,6 +97,7 @@ final class StockVolumeMonitor: ObservableObject {
     }
 
     private static func isTransient(_ error: Error) -> Bool {
+        if error is StockFeedFailure { return true }
         guard let http = error as? HTTPError else { return false }
         switch http {
         case .transport, .rateLimited: return true
